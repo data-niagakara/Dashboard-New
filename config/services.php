@@ -35,4 +35,13 @@ return [
         ],
     ],
 
+    'eridigma' => [
+        'base_url' => env('ERIDIGMA_BASE_URL'),
+        'transactions_path' => env('ERIDIGMA_TRANSACTIONS_PATH', '/transactions'),
+        'api_key' => env('ERIDIGMA_API_KEY'),
+        'api_key_header' => env('ERIDIGMA_API_KEY_HEADER', 'x-api-key'),
+        'page_size' => (int) env('ERIDIGMA_PAGE_SIZE', 100),
+        'max_pages' => (int) env('ERIDIGMA_MAX_PAGES', 100),
+    ],
+
 ];

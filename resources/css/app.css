@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 @import 'tailwindcss';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
@@ -6,12 +7,14 @@
 @source '../../public/js/**/*.js';
 
 @theme {
-    --font-sans: 'Instrument Sans', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --color-brand-bg: #f4f7f6;
-    --color-brand-ink: #0f172a;
-    --color-brand-muted: #64748b;
-    --color-brand-line: #e2e8f0;
-    --color-brand-teal: #0f766e;
+    --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --color-brand-navy: #295b80;
+    --color-brand-teal: #4db8bb;
+    --color-brand-bg: #f7f9fb;
+    --color-brand-surface: #ffffff;
+    --color-brand-line: #e3e8ee;
+    --color-brand-ink: #1b2733;
+    --color-brand-muted: #5b6b7a;
     --color-brand-blue: #3b82f6;
     --color-brand-amber: #d97706;
     --color-brand-rose: #e11d48;
@@ -20,20 +23,21 @@
 
 @layer base {
     :root {
-        --bg: #f4f7f6;
+        --bg: #f7f9fb;
         --panel: #ffffff;
-        --ink: #0f172a;
-        --muted: #64748b;
-        --line: #e2e8f0;
-        --soft: #f1f5f9;
-        --teal: #0f766e;
-        --blue: #3b82f6;
+        --ink: #1b2733;
+        --muted: #5b6b7a;
+        --line: #e3e8ee;
+        --soft: #f2f5f8;
+        --teal: #4db8bb;
+        --navy: #295b80;
+        --blue: #295b80;
         --amber: #d97706;
         --rose: #e11d48;
         --green: #16a34a;
-        --link: #0f172a;
-        --shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 10px 30px -10px rgba(15, 23, 42, 0.06);
-        --radius: 14px;
+        --link: #295b80;
+        --shadow: 0 1px 3px rgba(27, 39, 51, 0.04), 0 12px 32px -16px rgba(27, 39, 51, 0.18);
+        --radius: 16px;
     }
 
     * {
@@ -44,10 +48,7 @@
         margin: 0;
         font-family: var(--font-sans);
         color: var(--ink);
-        background:
-            radial-gradient(circle at 0% 0%, rgba(15, 118, 110, 0.09), transparent 36rem),
-            radial-gradient(circle at 100% 100%, rgba(59, 130, 246, 0.07), transparent 32rem),
-            linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+        background: var(--bg);
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
     }
@@ -60,24 +61,33 @@
     }
 
     h1 {
-        @apply m-0 mb-1.5 text-2xl md:text-[28px] font-extrabold tracking-tight text-slate-900 leading-tight;
+        @apply m-0 mb-1.5 text-2xl md:text-[28px] font-extrabold tracking-tight text-brand-ink leading-tight;
     }
 
     h2 {
-        @apply m-0 text-base font-bold tracking-tight text-slate-900 leading-snug;
+        @apply m-0 text-base font-bold tracking-tight text-brand-ink leading-snug;
     }
 
     label {
-        @apply grid gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500;
+        @apply grid gap-1.5 text-xs font-semibold text-brand-muted;
     }
 
     input[type='date'],
     select {
-        @apply h-10 min-w-[158px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-2xs transition focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/15;
+        @apply h-10 min-w-[158px] rounded-xl border border-brand-line bg-white px-3 text-sm text-brand-ink shadow-2xs transition focus:border-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-navy/20;
     }
 
     select {
         @apply min-w-[220px];
+    }
+
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible,
+    button:focus-visible,
+    a:focus-visible {
+        outline: 3px solid rgba(41, 91, 128, 0.35);
+        outline-offset: 2px;
     }
 
     table {
@@ -86,11 +96,11 @@
 
     th,
     td {
-        @apply border-b border-slate-200/80 px-3 py-2.5 text-left whitespace-nowrap;
+        @apply border-b border-brand-line px-3 py-3 text-left whitespace-nowrap;
     }
 
     th {
-        @apply sticky top-0 z-[1] bg-slate-50/95 text-[11px] font-bold uppercase tracking-wider text-slate-500 backdrop-blur-xs;
+        @apply sticky top-0 z-[1] bg-brand-bg text-[11px] font-bold uppercase tracking-wider text-brand-muted;
     }
 
     tbody tr {
@@ -98,7 +108,7 @@
     }
 
     tbody tr:hover {
-        @apply bg-slate-50/90;
+        @apply bg-brand-bg;
     }
 }
 
@@ -117,7 +127,7 @@
 
     .sidebar {
         @apply sticky top-0 h-screen flex flex-col gap-5 px-4 py-6 text-slate-200 border-r border-white/10 overflow-y-auto;
-        background: linear-gradient(180deg, #132a24 0%, #1c3a32 55%, #122620 100%);
+        background: linear-gradient(155deg, #295b80 0%, #234f70 62%, #1e4664 100%);
     }
 
     .sidebar-top {
@@ -137,7 +147,7 @@
     }
 
     .brand span {
-        @apply text-teal-200/90 text-xs font-medium;
+        @apply text-slate-200 text-xs font-medium;
     }
 
     .sidebar-toggle {
@@ -157,7 +167,12 @@
     }
 
     .nav button.active {
-        @apply bg-white text-slate-900 font-bold shadow-lg shadow-black/20;
+        @apply bg-white text-brand-navy font-bold shadow-lg shadow-black/20;
+        box-shadow: inset 3px 0 #4db8bb, 0 8px 18px rgba(8, 31, 49, 0.18);
+    }
+
+    .nav button.active .dot {
+        color: #4db8bb;
     }
 
     .nav button.nav-sub {
@@ -200,7 +215,7 @@
     }
 
     main {
-        @apply min-w-0 p-6 lg:p-7;
+        @apply min-w-0 p-6 lg:p-8;
     }
 
     /* ===== Topbar & Actions ===== */
@@ -209,7 +224,7 @@
     }
 
     .subtitle {
-        @apply text-slate-500 m-0 text-sm font-medium;
+        @apply text-brand-muted m-0 text-sm font-medium;
     }
 
     .topbar-actions {
@@ -217,11 +232,11 @@
     }
 
     .status-pill {
-        @apply border border-slate-200/90 bg-white/90 text-slate-600 rounded-full px-3.5 py-2 text-xs font-semibold whitespace-nowrap shadow-2xs backdrop-blur-xs;
+        @apply border border-brand-line bg-white text-brand-muted rounded-full px-3.5 py-2 text-xs font-semibold whitespace-nowrap shadow-2xs;
     }
 
     .refresh-btn {
-        @apply border border-slate-200/90 bg-white text-slate-800 rounded-full px-3.5 py-2 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shadow-2xs transition hover:bg-slate-50 hover:border-slate-300 active:scale-95;
+        @apply border border-brand-line bg-white text-brand-navy rounded-xl px-3.5 py-2.5 text-xs font-bold cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shadow-2xs transition hover:bg-brand-bg hover:border-brand-navy active:scale-95;
     }
 
     .refresh-btn.is-loading {
@@ -244,7 +259,7 @@
 
     /* ===== Filters ===== */
     .filters {
-        @apply bg-white/95 border border-slate-200/80 rounded-2xl p-4 grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-3.5 shadow-sm mb-5 backdrop-blur-xs;
+        @apply bg-white border border-brand-line rounded-2xl p-4 grid grid-cols-1 lg:grid-cols-[1fr_auto] gap-3.5 shadow-sm mb-5;
     }
 
     .date-row,
@@ -254,21 +269,21 @@
 
     .quick-row button,
     .apply-btn {
-        @apply h-10 border border-slate-200 rounded-xl bg-white text-slate-700 px-3.5 text-xs font-bold cursor-pointer transition hover:border-slate-300 hover:bg-slate-50 hover:-translate-y-0.5;
+        @apply h-10 border border-brand-line rounded-xl bg-white text-brand-ink px-3.5 text-xs font-bold cursor-pointer transition hover:border-brand-navy hover:bg-brand-bg;
     }
 
     .quick-row button.active,
     .apply-btn {
-        @apply bg-emerald-950 text-white border-emerald-950 shadow-xs hover:bg-emerald-900 hover:border-emerald-900;
+        @apply bg-brand-navy text-white border-brand-navy shadow-xs hover:bg-[#234f70] hover:border-[#234f70];
     }
 
     /* ===== Cards & KPIs ===== */
     .card {
-        @apply bg-white/95 border border-slate-200/80 rounded-2xl shadow-sm transition-all duration-200 backdrop-blur-xs;
+        @apply bg-white border border-brand-line rounded-2xl shadow-sm transition-all duration-200;
     }
 
     .card:hover {
-        @apply -translate-y-0.5 border-slate-300/90 shadow-md;
+        @apply -translate-y-0.5 border-brand-line shadow-md;
     }
 
     .target-cards-section {
@@ -276,11 +291,11 @@
     }
 
     .card.target-card {
-        @apply p-5 border-l-4 border-l-teal-600;
+        @apply p-5 border-l-4 border-l-brand-teal;
         background:
-            linear-gradient(135deg, rgba(15, 118, 110, 0.06), transparent 60%),
-            linear-gradient(315deg, rgba(59, 130, 246, 0.05), transparent 60%),
-            rgba(255, 255, 255, 0.96);
+            linear-gradient(135deg, rgba(77, 184, 187, 0.10), transparent 60%),
+            linear-gradient(315deg, rgba(41, 91, 128, 0.05), transparent 60%),
+            #fff;
     }
 
     .target-header {
@@ -296,11 +311,11 @@
     }
 
     .target-input {
-        @apply w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-white transition focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-500/15;
+        @apply w-full px-3 py-2 border border-brand-line rounded-xl text-sm bg-white transition focus:outline-none focus:border-brand-navy focus:ring-2 focus:ring-brand-navy/20;
     }
 
     .btn-save-target {
-        @apply px-4 py-2 bg-teal-700 text-white border-0 rounded-xl text-xs font-bold cursor-pointer transition hover:bg-teal-800 active:scale-95 whitespace-nowrap shadow-xs;
+        @apply px-4 py-2 bg-brand-navy text-white border-0 rounded-xl text-xs font-bold cursor-pointer transition hover:bg-[#234f70] active:scale-95 whitespace-nowrap shadow-xs;
     }
 
     .target-progress {
@@ -527,7 +542,7 @@
     }
 
     .panel-action {
-        @apply h-9 border-0 rounded-xl bg-[#0b3551] text-white px-3.5 cursor-pointer text-xs font-bold transition hover:opacity-90 active:scale-95;
+        @apply h-9 border-0 rounded-xl bg-brand-navy text-white px-3.5 cursor-pointer text-xs font-bold transition hover:opacity-90 active:scale-95;
     }
 
     .panel-action.pam-save-btn {
@@ -546,7 +561,7 @@
     #openCsReportInput,
     #openShopeeBudgetInput,
     #openTiktokBudgetInput {
-        @apply bg-emerald-800 text-white font-semibold hover:bg-emerald-900;
+        @apply bg-brand-navy text-white font-semibold hover:bg-[#234f70];
     }
 
     .chart-wrap {
@@ -1218,6 +1233,161 @@
 
 .hidden {
     display: none !important;
+}
+
+@layer components {
+    .ui-button {
+        @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:pointer-events-none disabled:opacity-50;
+    }
+
+    .ui-button--primary {
+        @apply bg-brand-navy text-white hover:bg-[#234f70];
+    }
+
+    .ui-button--secondary {
+        @apply border border-brand-line bg-white text-brand-navy hover:border-brand-navy hover:bg-brand-bg;
+    }
+
+    .ui-button--quiet {
+        @apply bg-transparent text-brand-navy hover:bg-brand-bg;
+    }
+
+    .ui-button--danger {
+        @apply bg-rose-700 text-white hover:bg-rose-800;
+    }
+
+    .ui-field {
+        @apply grid min-w-0 gap-1.5;
+    }
+
+    .ui-field label {
+        @apply text-xs font-semibold normal-case tracking-normal text-brand-muted;
+    }
+
+    .ui-input,
+    .ui-select {
+        @apply h-10 min-w-0 rounded-xl border border-brand-line bg-white px-3 text-sm text-brand-ink shadow-sm transition placeholder:text-brand-muted/80 focus:border-brand-navy focus:outline-none focus:ring-2 focus:ring-brand-navy/20;
+    }
+
+    .ui-input--invalid,
+    .ui-select--invalid {
+        @apply border-rose-600 focus:border-rose-700 focus:ring-rose-600/20;
+    }
+
+    .ui-field-error {
+        @apply m-0 text-xs font-medium text-rose-700;
+    }
+
+    .ui-card {
+        @apply min-w-0;
+    }
+
+    .ui-table-wrap {
+        @apply w-full overflow-x-auto rounded-xl border border-brand-line;
+    }
+
+    .ui-table {
+        @apply min-w-[720px] w-full border-collapse text-sm;
+    }
+
+    .ui-badge {
+        @apply inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold;
+    }
+
+    .ui-badge--neutral {
+        @apply bg-slate-100 text-slate-700;
+    }
+
+    .ui-badge--success {
+        @apply bg-emerald-100 text-emerald-800;
+    }
+
+    .ui-badge--warning {
+        @apply bg-amber-100 text-amber-900;
+    }
+
+    .ui-badge--danger {
+        @apply bg-rose-100 text-rose-800;
+    }
+
+    .ui-badge--info {
+        @apply bg-sky-100 text-sky-900;
+    }
+
+    .ui-modal {
+        @apply rounded-2xl border border-brand-line bg-white p-6 text-brand-ink shadow-xl;
+    }
+
+    .ui-alert {
+        @apply rounded-xl border px-4 py-3 text-sm font-medium;
+    }
+
+    .ui-alert--info {
+        @apply border-sky-200 bg-sky-50 text-sky-900;
+    }
+
+    .ui-alert--success {
+        @apply border-emerald-200 bg-emerald-50 text-emerald-900;
+    }
+
+    .ui-alert--warning {
+        @apply border-amber-200 bg-amber-50 text-amber-950;
+    }
+
+    .ui-alert--danger {
+        @apply border-rose-200 bg-rose-50 text-rose-900;
+    }
+
+    .ui-empty-state {
+        @apply grid justify-items-center gap-2 rounded-2xl border border-dashed border-brand-line bg-white px-6 py-10 text-center;
+    }
+
+    .ui-empty-state__mark {
+        @apply grid size-11 place-items-center rounded-full bg-brand-bg text-brand-navy text-lg font-bold;
+    }
+
+    .ui-empty-state p {
+        @apply m-0 max-w-md text-sm text-brand-muted;
+    }
+}
+
+#dashboard-page .topbar > div:first-child {
+    position: relative;
+}
+
+#dashboard-page .topbar > div:first-child::after {
+    content: '';
+    display: block;
+    width: 42px;
+    height: 3px;
+    margin-top: 12px;
+    border-radius: 999px;
+    background: linear-gradient(110deg, #295b80 0 58%, #4db8bb 58% 100%);
+    transform: skewX(-24deg);
+}
+
+#dashboard-page .kpi-grid {
+    gap: 16px;
+}
+
+#dashboard-page .kpi {
+    min-height: 144px;
+    position: relative;
+}
+
+#dashboard-page .kpi::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 18px;
+    width: 28px;
+    height: 3px;
+    border-radius: 0 0 4px 4px;
+    background: #4db8bb;
+}
+
+#dashboard-page .panel {
+    border-radius: 18px;
 }
 
 /* ===== Responsive Breakpoints ===== */

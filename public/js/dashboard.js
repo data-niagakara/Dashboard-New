@@ -946,7 +946,56 @@ const SHEETS = {
       return "";
     }
 
+    const USE_MOCK_DASHBOARD = true;
+    const MOCK_DASHBOARD_URL = "/api/v1/dashboard/data";
+    let mockDashboardPromise = null;
+
+    async function loadMockDashboardData(force = false) {
+      if (force || !mockDashboardPromise) {
+        mockDashboardPromise = fetch(`${MOCK_DASHBOARD_URL}?t=${Date.now()}`, { cache: "no-store" })
+          .then(res => {
+            if (!res.ok) throw new Error(`Gagal memuat mock data (${res.status})`);
+            return res.json();
+          });
+      }
+      return mockDashboardPromise;
+    }
+
+    function filterMockRowsByDateQuery(rows, queryText, dateField) {
+      const match = String(queryText || "").match(/date '(\d{4}-\d{2}-\d{2})'.*date '(\d{4}-\d{2}-\d{2})'/i);
+      if (!match) return rows;
+      const [, startStr, endStr] = match;
+      return rows.filter(row => {
+        const raw = String(row?.[dateField] || "").slice(0, 10);
+        if (!raw) return false;
+        return raw >= startStr && raw <= endStr;
+      });
+    }
+
+    function resolveMockDatasetKey(id, sheetName) {
+      if (id === SHEETS.webot.id && sheetName === SHEETS.webot.sheet) return { key: "webot", dateField: "Date" };
+      if (id === SHEETS.marketplace.id && sheetName === SHEETS.marketplace.sheet) return { key: "marketplace", dateField: "Order_Date" };
+      if (id === SHEETS.advertiserResult.id && sheetName === SHEETS.advertiserResult.sheet) return { key: "advertiser_result" };
+      if (id === SHEETS.advertiserBudget.id && sheetName === SHEETS.advertiserBudget.sheet) return { key: "advertiser_budget" };
+      if (id === SHEETS.shopeeResultMp.id && sheetName === SHEETS.shopeeResultMp.sheet) return { key: "shopee_result" };
+      if (id === SHEETS.tiktokResult.id && sheetName === SHEETS.tiktokResult.sheet) return { key: "tiktok_result" };
+      if (id === SHEETS.csResult.id && sheetName === SHEETS.csResult.sheet) return { key: "cs_result" };
+      if (id === SHEETS.csReport.id && sheetName === SHEETS.csReport.sheet) return { key: "cs_report" };
+      if (id === SHEETS.adminShopeeSummary.id && sheetName === SHEETS.adminShopeeSummary.sheet) return { key: "admin_shopee" };
+      if (id === SHEETS.adminTiktokSummary.id && sheetName === SHEETS.adminTiktokSummary.sheet) return { key: "admin_tiktok" };
+      return null;
+    }
+
     function loadGoogleSheet(id, sheetName, queryText = "select *") {
+      if (USE_MOCK_DASHBOARD) {
+        return loadMockDashboardData().then(mockData => {
+          const datasets = mockData?.datasets || {};
+          const mapping = resolveMockDatasetKey(id, sheetName);
+          if (!mapping) return [];
+          const rows = Array.isArray(datasets[mapping.key]) ? datasets[mapping.key].map(item => ({ ...item })) : [];
+          return mapping.dateField ? filterMockRowsByDateQuery(rows, queryText, mapping.dateField) : rows;
+        });
+      }
       return new Promise((resolve, reject) => {
         const callback = `sheetCallback_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
         const script = document.createElement("script");
@@ -7710,6 +7759,9 @@ const SHEETS = {
     // ditarik ulang mengikuti logika ensureCoreDataForRange (union periode ini +
     // periode sebelumnya) supaya cakupan data yang sudah termuat tidak menyusut.
     async function forceRefreshCoreDataForRange(start, end) {
+      if (USE_MOCK_DASHBOARD) {
+        mockDashboardPromise = null;
+      }
       if (!start || !end) return;
       const [prevStart] = [previousRange(start, end)[0]];
       const fetchStart = prevStart < (loadedRangeStart || start) ? prevStart : start;
@@ -7859,6 +7911,7 @@ const SHEETS = {
     }
 
     async function loadGoogleSheetCached(id, sheet, query) {
+      if (USE_MOCK_DASHBOARD) return loadGoogleSheet(id, sheet, query);
       const cached = loadFromCache(id, sheet, query);
       if (cached) return cached;
       const fresh = await loadGoogleSheet(id, sheet, query);
@@ -9355,22 +9408,6 @@ const SHEETS = {
 
 
     
-    // ========== AUTO-FILL DASHBOARD TARGETS FROM OMSET ==========
-    
-
-
-    
-    function updateMonthlyTargetDisplay(targetValue) {
-        // Display the SET TARGET value (from user input), not actual omset
-        if (targetValue > 0) {
-            els.monthlyTargetDisplay.textContent = currency(targetValue);
-            els.weeklyTargetDisplay.textContent = currency(targetValue / 4); // Weekly = Monthly ÷ 4
-        } else {
-            els.monthlyTargetDisplay.textContent = 'Rp0';
-            els.weeklyTargetDisplay.textContent = 'Rp0';
-        }
-    }
-
     function updateDashboardTargetProgress() {
         const monthlyTarget = loadMonthlyTarget();
         if (monthlyTarget <= 0) return;
@@ -9564,7 +9601,9 @@ const SHEETS = {
         const sourceNotes = [];
         if (webotResult.status === "rejected") sourceNotes.push("Webot belum terbaca");
         if (marketplaceResult.status === "rejected") sourceNotes.push("Marketplace belum terbaca");
-        els.sourceStatus.textContent = `${allRows.length.toLocaleString("id-ID")} baris terbaca${sourceNotes.length ? ` (${sourceNotes.join(", ")})` : ""}`;
+        els.sourceStatus.textContent = USE_MOCK_DASHBOARD
+          ? `${allRows.length.toLocaleString("id-ID")} baris terbaca (Mock: dashboard.json)`
+          : `${allRows.length.toLocaleString("id-ID")} baris terbaca${sourceNotes.length ? ` (${sourceNotes.join(", ")})` : ""}`;
         applyLatestFallbacks();
       } catch (error) {
         console.warn(error);

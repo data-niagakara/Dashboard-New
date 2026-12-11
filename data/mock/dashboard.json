@@ -1,0 +1,216 @@
+{
+  "meta": {
+    "is_mock": true,
+    "source": "synthetic-demo-data",
+    "timezone": "Asia/Jakarta",
+    "period": {
+      "from": "2026-12-01",
+      "to": "2026-12-10"
+    },
+    "generated_at": "2026-12-10T08:00:00+07:00",
+    "notice": "Seluruh record dan nilai dalam file ini fiktif; jangan dipakai sebagai laporan bisnis."
+  },
+  "datasets": {
+    "webot": [
+      {
+        "Date": "2026-12-01",
+        "Order Number": "DEMO-WEBOT-0001",
+        "AWB": "DEMO-AWB-0001",
+        "Total Perline": 425000,
+        "Status": "Completed",
+        "Kanal": "Meta",
+        "Platform Adv": "Meta",
+        "Type Transaksi": "NEW CUSTOMER",
+        "ProductName": "Produk Demo A",
+        "Quantity": 1,
+        "Ongkir": 12000,
+        "Total Ongkir": 18000,
+        "Closing": 1,
+        "Provinsi": "DKI Jakarta",
+        "Ekspedisi": "JNE",
+        "Adv": "Advertiser Demo",
+        "Nama CS": "CS Demo"
+      },
+      {
+        "Date": "2026-12-03",
+        "Order Number": "DEMO-WEBOT-0002",
+        "AWB": "DEMO-AWB-0002",
+        "Total Perline": 680000,
+        "Status": "Delivered",
+        "Kanal": "Meta",
+        "Platform Adv": "Meta",
+        "Type Transaksi": "REPEAT CUSTOMER",
+        "ProductName": "Produk Demo B",
+        "Quantity": 2,
+        "Ongkir": 15000,
+        "Total Ongkir": 22000,
+        "Closing": 1,
+        "Provinsi": "Jawa Barat",
+        "Ekspedisi": "SiCepat",
+        "Adv": "Advertiser Demo",
+        "Nama CS": "CS Demo"
+      },
+      {
+        "Date": "2026-12-06",
+        "Order Number": "DEMO-WEBOT-0003",
+        "AWB": "DEMO-AWB-0003",
+        "Total Perline": 350000,
+        "Status": "Return",
+        "Kanal": "Google",
+        "Platform Adv": "Google",
+        "Type Transaksi": "NEW CUSTOMER",
+        "ProductName": "Produk Demo A",
+        "Quantity": 1,
+        "Ongkir": 20000,
+        "Total Ongkir": 28000,
+        "Closing": 0,
+        "Provinsi": "Jawa Tengah",
+        "Ekspedisi": "J&T",
+        "Adv": "Advertiser Demo",
+        "Nama CS": "CS Demo"
+      }
+    ],
+    "marketplace": [
+      {
+        "invoice_number": "DEMO-MP-0001",
+        "Order_Date": "2026-12-02",
+        "date status": "2026-12-04",
+        "resi/awb": "DEMO-MP-AWB-0001",
+        "Omset": 525000,
+        "Status": "Pesanan Selesai",
+        "Kanal": "Marketplace",
+        "Platform": "Shopee",
+        "Toko": "Toko Demo Shopee",
+        "ProductName": "Produk Demo A",
+        "Quantity": 1,
+        "Ongkir": 14000,
+        "Closing": 1,
+        "Provinsi": "Banten",
+        "Ekspedisi": "JNE",
+        "Adv": "Advertiser Demo",
+        "Nama CS": "CS Demo"
+      },
+      {
+        "invoice_number": "DEMO-MP-0002",
+        "Order_Date": "2026-12-08",
+        "date status": "2026-12-09",
+        "resi/awb": "DEMO-MP-AWB-0002",
+        "Omset": 790000,
+        "Status": "Pesanan Selesai",
+        "Kanal": "Marketplace",
+        "Platform": "Tiktokshop",
+        "Toko": "Toko Demo TikTok",
+        "ProductName": "Produk Demo B",
+        "Quantity": 2,
+        "Ongkir": 16000,
+        "Closing": 1,
+        "Provinsi": "Jawa Timur",
+        "Ekspedisi": "J&T",
+        "Adv": "Advertiser Demo",
+        "Nama CS": "CS Demo"
+      }
+    ],
+    "advertiser_result": [
+      {
+        "Tanggal": "2026-12-01",
+        "Platform": "Meta",
+        "Nama Advertiser": "Advertiser Demo",
+        "Produk": "Produk Demo A",
+        "Budget Iklan": 150000,
+        "Impresi": 12000,
+        "Lead Dashboard": 24
+      },
+      {
+        "Tanggal": "2026-12-02",
+        "Platform": "Google",
+        "Nama Advertiser": "Advertiser Demo",
+        "Produk": "Produk Demo B",
+        "Budget Iklan": 100000,
+        "Impresi": 8100,
+        "Lead Dashboard": 15
+      }
+    ],
+    "advertiser_budget": [
+      {
+        "Tanggal": "2026-12-03",
+        "Platform": "Meta",
+        "Nama Advertiser": "Advertiser Demo",
+        "Produk": "Produk Demo A",
+        "Budget Iklan": 175000,
+        "Impresi": 13500,
+        "Lead Dashboard": 27
+      }
+    ],
+    "shopee_result": [
+      {
+        "Tanggal": "2026-12-02",
+        "Nama Advertiser": "Advertiser Demo",
+        "Toko Shopee": "Toko Demo Shopee",
+        "Iklan Toko": 75000,
+        "Omset Toko": 525000,
+        "Budget Vitameal": 20000,
+        "Impresi Vitameal": 3200,
+        "Klik Vitameal": 145,
+        "Budget Waji": 15000,
+        "Impresi Waji": 2100,
+        "Klik Waji": 96
+      }
+    ],
+    "tiktok_result": [
+      {
+        "Tanggal": "2026-12-08",
+        "Nama Advertiser": "Advertiser Demo",
+        "Toko Tiktokshop": "Toko Demo TikTok",
+        "Budget Iklan Tiktokshop": 90000,
+        "Omset Dashboard Tiktokshop": 790000,
+        "Impresi Tiktokshop": 9800,
+        "Lead Dashboard Tiktokshop": 19
+      }
+    ],
+    "cs_result": [
+      {
+        "Tanggal": "2026-12-01",
+        "Nama CS": "CS Demo",
+        "Nama Adv": "Advertiser Demo",
+        "Platform": "Meta",
+        "Nama Produk": "Produk Demo A",
+        "Lead CS": 18
+      }
+    ],
+    "cs_report": [
+      {
+        "Tanggal": "2026-12-02",
+        "Nama CS": "CS Demo",
+        "Nama Adv": "Advertiser Demo",
+        "Platform": "Google",
+        "Nama Produk": "Produk Demo B",
+        "Lead CS": 12
+      }
+    ],
+    "admin_shopee": [
+      {
+        "Tanggal": "2026-12-02",
+        "Toko": "Toko Demo Shopee",
+        "Subtotal Pesanan": 525000,
+        "Voucher & Potongan Harga": 25000,
+        "Subtotal Ongkir": 14000,
+        "Biaya Lainnya": 5000,
+        "Biaya Platform": 18000,
+        "Biaya Layanan": 8000,
+        "Pajak": 2000,
+        "Total Penghasilan": 453000
+      }
+    ],
+    "admin_tiktok": [
+      {
+        "Tanggal": "2026-12-08",
+        "Toko": "Toko Demo TikTok",
+        "Revenue": 790000,
+        "Platform Fee": 32000,
+        "Shipping Cost": 12000,
+        "Affiliate Commission": 25000,
+        "Order Processing Fee": 3000
+      }
+    ]
+  }
+}
