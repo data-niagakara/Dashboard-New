@@ -40,7 +40,7 @@
         <section class="card panel" style="margin-bottom: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div style="flex: 1;">
-              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan (CRM 25%) - Pareto Share:</span>
+              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan CRM (<span data-channel-share="crm">—</span>)</span>
               <strong id="crmTargetDisplay" style="font-size: 18px; color: var(--ink); margin-left: 8px;">Rp0</strong>
             </div>
             <div style="display: flex; align-items: center; gap: 12px; flex: 2;">

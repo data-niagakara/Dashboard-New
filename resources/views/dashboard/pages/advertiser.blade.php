@@ -46,7 +46,7 @@
         <section class="card panel" style="margin-bottom: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div style="flex: 1;">
-              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan (Soscom 20%) - Pareto Share:</span>
+              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan Soscom (<span data-channel-share="adv">—</span>)</span>
               <strong id="advertiserTargetDisplay" style="font-size: 18px; color: var(--ink); margin-left: 8px;">Rp0</strong>
             </div>
             <div style="display: flex; flex-direction: column; gap: 10px; flex: 2;">
@@ -104,20 +104,20 @@
             <div class="advertiser-metric"><span>Gross Omset Only Meta</span><strong id="advGross">Rp0</strong></div>
             <div class="advertiser-metric"><span>Budget Iklan</span><strong id="advBudget">Rp0</strong></div>
             <div class="advertiser-metric"><span>CAC Only Meta</span><strong id="advCac">0%</strong></div>
-            <div class="advertiser-metric"><span>Proyeksi Only Meta</span><strong id="advProjection">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Proyeksi Only Meta</span><strong id="advProjection">Rp0</strong><small id="advProjectionTargetDiff">Selisih target 0%</small></div>
             <div class="advertiser-metric"><span>Return Only Meta</span><strong id="advReturn">Rp0 (0%)</strong></div>
-            <div class="advertiser-metric"><span>Beban Return Only Meta</span><strong id="advReturnCost">Rp0</strong></div>
-            <div class="advertiser-metric"><span>Nett Omset Only Meta</span><strong id="advNett">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Beban Return (Shipping Fee)</span><strong id="advReturnCost">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Net Omset Only Meta</span><strong id="advNett">Rp0</strong></div>
           </div>
           <div class="advertiser-group-title advertiser-group-title-after">After CRM <small>NEW CUSTOMER + REPEAT CUSTOMER</small></div>
           <div class="advertiser-main-grid">
             <div class="advertiser-metric"><span>Gross Omset CRM</span><strong id="advGrossCrm">Rp0</strong></div>
             <div class="advertiser-metric"><span>Gross Omset After CRM</span><strong id="advGrossAfter">Rp0</strong></div>
             <div class="advertiser-metric"><span>CAC After CRM</span><strong id="advCacAfter">0%</strong></div>
-            <div class="advertiser-metric"><span>Proyeksi After CRM</span><strong id="advProjectionAfter">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Proyeksi After CRM</span><strong id="advProjectionAfter">Rp0</strong><small id="advProjectionAfterTargetDiff">Selisih target 0%</small></div>
             <div class="advertiser-metric"><span>Return After CRM</span><strong id="advReturnAfter">Rp0 (0%)</strong></div>
-            <div class="advertiser-metric"><span>Beban Return After CRM</span><strong id="advReturnCostAfter">Rp0</strong></div>
-            <div class="advertiser-metric"><span>Nett Omset After CRM</span><strong id="advNettAfter">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Beban Return After CRM (Shipping Fee)</span><strong id="advReturnCostAfter">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Net Omset After CRM</span><strong id="advNettAfter">Rp0</strong></div>
           </div>
         </section>
 

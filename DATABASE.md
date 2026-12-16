@@ -6,12 +6,15 @@ Dashboard MVP kini menyimpan transaksi API Eridigma di database aplikasi lokal (
 
 | Tabel aplikasi | Kolom dan tipe | Indeks/kunci | Alasan |
 |---|---|---|---|
-| `eridigma_transactions` | `id` bigint; `source_id` varchar(64); `code` varchar(128) nullable; `invoice_date` date; `adv_platform` varchar(100) nullable; `status` varchar(64); `omset` decimal(18,2) nullable; `source_created_at`, `source_updated_at` timestamp nullable; `created_at`, `updated_at` timestamp | PK `id`; unique `source_id`; index `(invoice_date, status)` dan `(invoice_date, status, adv_platform)` | Menyimpan kolom minimum yang diperlukan dashboard, menghindari duplikasi saat sinkronisasi ulang, dan mempercepat filter periode/status/platform. Data customer/PII tidak disimpan. |
+| `eridigma_transactions` | `id` bigint; `source_id` varchar(64); `code` varchar(128) nullable; `invoice_date` date; `adv_platform` varchar(100) nullable; `adv`, `cs_name`, `province`, `expedition` varchar(255) nullable; `cs_ro` boolean nullable; `status` varchar(64); `return_date` date nullable; `shipping_fee`, `omset` decimal(18,2) nullable; `customer_name` varchar(255) nullable; `customer_phone` varchar(64) nullable; source timestamps; timestamps | PK `id`; unique `source_id`; indexes `(invoice_date, status)`, `(invoice_date, status, adv_platform)`, `(invoice_date, cs_ro)` | Fakta transaksi dari API Eridigma untuk tren, filter advertiser, segmentasi pelanggan, provinsi, ekspedisi, retur, dan data transaksi ADV. `customer_name`/`customer_phone` adalah PII; akses dibatasi lewat halaman login dan data disimpan hanya karena tabel transaksi ADV memerlukannya. |
+| `eridigma_transaction_details` | `id` bigint; `source_detail_id` varchar(64); `transaction_id` bigint; `product_name` varchar(255); `quantity` unsigned integer; `omset` decimal(18,2) nullable; timestamps | PK `id`; unique `source_detail_id`; FK `transaction_id` → `eridigma_transactions.id` (cascade delete); index `product_name` | Menyimpan baris produk dari API untuk filter produk dan perhitungan omset/kuantitas per produk. |
+| `ad_spends` | `id` bigint; `date` date; `platform` varchar(100); `adv`, `product_name` varchar(255); `amount` decimal(18,2); `impressions`, `lead_dashboard` unsigned bigint default 0; timestamps | PK `id`; index `(date, adv, product_name)` | Menyimpan setiap input budget secara permanen. Nilai budget dijumlahkan sesuai tanggal/filter dan ikut ke total budget dashboard; impresi dan lead disimpan per input. |
+| `monthly_targets` | `id` bigint; `year` unsigned smallint; `month` unsigned tinyint; `target_revenue` decimal(18,2); timestamps | PK `id`; unique `(year, month)` | Satu target revenue bersama untuk tiap bulan, dipakai halaman dashboard dan menjadi dasar alokasi target ADV/Soscom 20%. |
 | `eridigma_sync_runs` | `id` bigint; `type` varchar(24); `since_date` date nullable; `next_page` unsigned integer; `records_read`, `records_stored` unsigned bigint; `status` varchar(24); `last_error` text nullable; `started_at`, `finished_at` timestamp; timestamps | PK `id`; index `(type, since_date, status)` dan `(status, started_at)` | Menyimpan checkpoint impor histori dan status sinkronisasi supaya backfill bisa dilanjutkan setelah berhenti/gagal. |
 
 Tabel infrastruktur Laravel di bawah tetap ada untuk akun, sesi, cache, antrean, dan reset password.
 
-Migrations yang ada hanya membuat tabel infrastruktur Laravel berikut. Belum ada tabel domain dashboard dan SQLite tercantum sebagai database lokal di repo.
+Tabel infrastruktur Laravel berikut tersedia untuk akun, sesi, cache, antrean, dan reset password. Database lokal pengembangan menggunakan SQLite; deployment perlu menjalankan migration yang sama pada database hosting.
 
 | Tabel | Kolom dan tipe saat ini | Indeks/kunci | Alasan |
 |---|---|---|---|
@@ -43,7 +46,7 @@ Finalisasi setelah audit kolom Sheet/API, sampel historis, definisi metrik, dan 
 | `budget_entries` | `id`; `source` varchar(32); `source_record_id` varchar(128) nullable; `period_start`, `period_end` date; `platform` varchar(32) nullable; `store_id`, `advertiser_id`, `product_id` FK nullable; `budget_amount`, `target_revenue` decimal(18,2); `status` varchar(24); `created_by` FK nullable; timestamps | index `(period_start, period_end)`; index `(platform, period_start)`; unique sumber bila tersedia | Menyimpan rencana/pengajuan terpisah dari spend aktual; status dan approval perlu disepakati. |
 | `marketplace_fee_rules` | `id`; `platform` varchar(32); `fee_type` varchar(40); `rate` decimal(9,6) nullable; `fixed_amount` decimal(18,2) nullable; `valid_from`, `valid_to` date nullable; timestamps | index `(platform, fee_type, valid_from, valid_to)` | Tarif biaya bersejarah harus berversi, tidak ditimpa saat kebijakan berubah. |
 | `data_import_runs` | `id`; `source` varchar(80); `started_at`, `finished_at` timestamp nullable; `status` varchar(24); `records_read`, `records_created`, `records_updated`, `records_rejected` integer; `error_summary` text nullable; `source_cursor` varchar(255) nullable | index `(source, started_at)`; index `(status, started_at)` | Audit sinkronisasi, diagnosis stale data, dan kontrol impor ulang. |
-| `monthly_revenue_targets` | `id`; `year` unsigned smallint; `month` unsigned tinyint; `target_amount` decimal(18,2); `created_by` FK to `users` nullable; `created_at`, `updated_at` | unique `(year, month)` | Satu target revenue per bulan; disimpan agar persisten dan dapat dibandingkan dengan nilai aktual. |
+| `monthly_revenue_targets` | Tidak digunakan; target yang sudah diterapkan tersimpan pada tabel `monthly_targets` di atas. | — | Baris usulan lama dipertahankan sebagai catatan desain, bukan migration yang perlu dibuat. |
 
 ## Tipe, presisi, dan integritas
 
@@ -58,10 +61,10 @@ Finalisasi setelah audit kolom Sheet/API, sampel historis, definisi metrik, dan 
 ## Keputusan yang belum final
 
 - DB produksi: PostgreSQL/MySQL atau pilihan lain; SQLite tetap cocok untuk lokal/testing, bukan keputusan produksi.
-- MVP memakai satu akun owner/admin IT; nonaktifkan registrasi publik dan jangan menyimpan credential API Eridigma sebagai kolom biasa.
+- Jumlah pengguna dan peran (owner, CS, advertiser, dan lainnya) akan dirancang pada tahap akses/otorisasi berikutnya; tabel target bulanan tetap menyimpan satu target bersama per bulan.
+- Jangan menyimpan credential API Eridigma sebagai kolom tabel biasa.
 - Kredensial Eridigma disimpan sebagai secret deployment terenkripsi/secret manager; jangan masuk ke tabel aplikasi, repositori, atau log.
 - Sumber order dan definisi unique order ID lintas platform.
 - Retensi raw/import records, kebutuhan audit perubahan manual, dan apakah diperlukan tabel staging.
-- Model pengguna dan peran untuk CS, CRM, advertiser, finance, dan admin.
-- Apakah data pelanggan/PII perlu disimpan sama sekali serta kebijakan penghapusan.
+- Nama dan telepon pelanggan saat ini disimpan pada transaksi untuk tabel ADV; tetapkan masa retensi dan batasi akses sebelum production.
 - Perkiraan volume, SLA query, dan kebutuhan agregat harian/mingguan yang dipersistenkan.

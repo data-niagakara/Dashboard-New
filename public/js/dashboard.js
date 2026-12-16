@@ -140,6 +140,7 @@ const SHEETS = {
       shopeeQuickFilters: document.getElementById("shopeeQuickFilters"),
       tiktokQuickFilters: document.getElementById("tiktokQuickFilters"),
       grossOmset: document.getElementById("grossOmset"),
+      netOmset: document.getElementById("netOmset"),
       grossMeta: document.getElementById("grossMeta"),
       growthOmset: document.getElementById("growthOmset"),
       growthMeta: document.getElementById("growthMeta"),
@@ -153,11 +154,15 @@ const SHEETS = {
       returnCount: document.getElementById("returnCount"),
       periodLabel: document.getElementById("periodLabel"),
       statusRatios: document.getElementById("statusRatios"),
-      statusSummary: document.getElementById("statusSummary"),
       topProducts: document.getElementById("topProducts"),
       topAdvertisers: document.getElementById("topAdvertisers"),
       topCs: document.getElementById("topCs"),
       topCrm: document.getElementById("topCrm"),
+      productRankModal: document.getElementById("productRankModal"),
+      productRankModalTitle: document.getElementById("productRankModalTitle"),
+      productRankModalNote: document.getElementById("productRankModalNote"),
+      productRankModalBody: document.getElementById("productRankModalBody"),
+      closeProductRankModal: document.getElementById("closeProductRankModal"),
       provinceInsights: document.getElementById("provinceInsights"),
       productStatusInsights: document.getElementById("productStatusInsights"),
       expeditionInsights: document.getElementById("expeditionInsights"),
@@ -344,7 +349,6 @@ const SHEETS = {
       saveRecommendationBtn: document.getElementById("saveRecommendationBtn"),
       budgetRecommendationBody: document.getElementById("budgetRecommendationBody"),
       budgetProposalPamBody: document.getElementById("budgetProposalPamBody"),
-      weeklyAdvertiserOptions: document.getElementById("weeklyAdvertiserOptions"),
       weeklyPlatformOptions: document.getElementById("weeklyPlatformOptions"),
       weeklyProductOptions: document.getElementById("weeklyProductOptions"),
       productPage: document.getElementById("product-page"),
@@ -440,6 +444,8 @@ const SHEETS = {
     };
 
     let allRows = [];
+    let apiProductRankings = [];
+    let productRankModalTrigger = null;
     let chartPoints = [];
     let hoveredPoint = -1;
     let hoveredAdvertiserPoint = -1;
@@ -948,7 +954,122 @@ const SHEETS = {
 
     const USE_MOCK_DASHBOARD = true;
     const MOCK_DASHBOARD_URL = "/api/v1/dashboard/data";
+    const ADVERTISER_DASHBOARD_URL = "/api/v1/advertiser/dashboard";
     let mockDashboardPromise = null;
+    let savedMonthlyTarget = null;
+    let editingTargetMonth = null;
+    let targetSavePending = false;
+    let eridigmaDashboardRequest = 0;
+    let advertiserDashboardRequest = 0;
+    let advertiserApiLoaded = false;
+    let advertiserApiBudgetRows = [];
+    let advertiserApiOptions = { advertisers: [], products: [] };
+
+    async function renderEridigmaDashboard(start, end) {
+      const requestId = ++eridigmaDashboardRequest;
+      const query = new URLSearchParams({
+        from: dateKey(start),
+        to: dateKey(end)
+      });
+
+      try {
+        const response = await fetch(`${MOCK_DASHBOARD_URL}?${query}`, { cache: "no-store" });
+        if (!response.ok) {
+          throw new Error(`API dashboard merespons ${response.status}`);
+        }
+
+        const payload = await response.json();
+        if (requestId !== eridigmaDashboardRequest) return;
+
+        const { summary, platforms, statuses, rankings, insights, daily_trend: dailyTrend } = payload.data || {};
+        const totalOrders = Number(summary?.total_orders || 0);
+        const totalOmset = Number(summary?.gross_omset ?? summary?.omset ?? 0);
+        const allTransactions = Number(payload.meta?.records_in_range || 0);
+
+        els.grossOmset.textContent = currency(totalOmset);
+        els.grossMeta.textContent = `${totalOrders.toLocaleString("id-ID")} transaksi semua status`;
+        els.netOmset.textContent = currency(Number(summary?.net_omset || 0));
+        els.totalOrder.textContent = totalOrders.toLocaleString("id-ID");
+        els.aov.textContent = currency(Number(summary?.aov || 0));
+
+        els.growthOmset.textContent = percent(Number(summary?.growth_omset || 0));
+        els.growthMeta.textContent = `${currency(Number(summary?.previous_omset || 0))} pada periode sebelumnya`;
+        els.dashboardBudget.textContent = currency(Number(summary?.ad_spend || 0));
+        els.dashboardCac.textContent = percent(Number(summary?.cac || 0));
+        els.dashboardRoas.textContent = roas(Number(summary?.roas || 0));
+        els.projection.textContent = currency(Number(summary?.projection || 0));
+        els.projectionMeta.textContent = summary?.monthly_target_source_available
+          ? `Selisih target ${percent(Number(summary?.projection_target_difference || 0))} · Target ${currency(Number(summary?.target_revenue || 0))}`
+          : "Target bulanan belum tersedia di database";
+
+        const targetRevenue = Number(summary?.target_revenue || 0);
+        const month = dateKey(start).slice(0, 7);
+        if (month !== getActiveMonthKeyFromDashboard()) return;
+        if (savedMonthlyTarget?.month !== month) {
+          document.getElementById("monthlyTargetFeedback").textContent = "";
+        }
+        savedMonthlyTarget = {month, value: targetRevenue, shares: summary?.pareto};
+        document.getElementById("monthlyTargetAmount").textContent = currency(targetRevenue);
+        document.getElementById("editMonthlyTarget").disabled = targetSavePending;
+        updateTargetProgress(
+          Number(summary?.week_progress_omset || 0),
+          Number(summary?.month_progress_omset || 0),
+          targetRevenue,
+        );
+
+        const budgetNote = els.dashboardBudget.closest(".kpi")?.querySelector("small");
+        if (budgetNote && !summary?.ad_spend_source_available) {
+          budgetNote.textContent = "Data biaya iklan belum tersedia · dihitung Rp0";
+        }
+
+        const returnOrders = Number(summary?.return_orders ?? statuses?.find(status => status.name === "Return")?.count ?? 0);
+        els.returnCount.textContent = returnOrders.toLocaleString("id-ID");
+
+        chartPoints = buildApiDailySeries(dailyTrend || [], start, end);
+        drawChart();
+
+        const platformElements = {
+          Soscom: ratioEls.new,
+          CRM: ratioEls.repeat,
+          Shopee: ratioEls.shopee,
+          Tiktokshop: ratioEls.tiktok
+        };
+        (platforms || []).forEach(platform => {
+          const elements = platformElements[platform.name];
+          if (!elements) return;
+          const contribution = Number(platform.contribution || 0);
+          elements[0].textContent = percent(contribution);
+          elements[1].style.width = `${Math.min(100, Math.max(0, contribution))}%`;
+          elements[2].textContent = currency(Number(platform.omset || 0));
+        });
+
+        els.statusRatios.innerHTML = (statuses || []).map(status => {
+          const count = Number(status.count || 0);
+          const share = Number(status.contribution || 0);
+          return `
+            <div class="ratio-item">
+              <div class="ratio-top"><strong>${escapeHtml(status.name)}</strong><span>${percent(share)}</span></div>
+              <div class="bar"><i class="${statusBarClass(status.name)}" style="width:${Math.min(100, Math.max(0, share))}%"></i></div>
+              <div class="ratio-amount">${currency(Number(status.omset || 0))} <span aria-label="jumlah transaksi">· ${count.toLocaleString("id-ID")} transaksi</span></div>
+            </div>
+          `;
+        }).join("") || `<div class="ratio-amount">Belum ada data status pada periode ini.</div>`;
+
+        renderApiProductRanks(els.topProducts, rankings?.products || []);
+        renderApiRankList(els.topAdvertisers, rankings?.advertisers || []);
+        renderApiRankList(els.topCs, rankings?.cs || []);
+        renderApiRankList(els.topCrm, rankings?.crm || []);
+        renderApiStatusInsightCard(els.provinceInsights, insights?.province);
+        renderApiStatusInsightCard(els.productStatusInsights, insights?.product);
+        renderApiStatusInsightCard(els.expeditionInsights, insights?.expedition);
+
+        els.sourceStatus.textContent = `${allTransactions.toLocaleString("id-ID")} transaksi dari API Eridigma · Sinkronisasi ${payload.meta?.last_synced_at || "belum tersedia"}`;
+      } catch (error) {
+        if (requestId !== eridigmaDashboardRequest) return;
+        console.error("Gagal memuat data dashboard Eridigma:", error);
+        els.sourceStatus.textContent = `Data API Eridigma gagal dimuat: ${error.message}`;
+      }
+    }
 
     async function loadMockDashboardData(force = false) {
       if (force || !mockDashboardPromise) {
@@ -1435,6 +1556,15 @@ const SHEETS = {
       return series;
     }
 
+    function buildApiDailySeries(rows, start, end) {
+      const totalsByDate = new Map(rows.map(row => [String(row.date).slice(0, 10), Number(row.omset || 0)]));
+      const series = [];
+      for (let cursor = startOfDay(start); cursor <= startOfDay(end); cursor = addDays(cursor, 1)) {
+        series.push({ date: new Date(cursor), value: totalsByDate.get(dateKey(cursor)) || 0 });
+      }
+      return series;
+    }
+
     function projectionFrom(rows, start, end) {
       const today = startOfDay(new Date());
       const selectedStart = startOfDay(start);
@@ -1708,10 +1838,16 @@ const SHEETS = {
     function populateAdvertiserFilter() {
       const currentValue = els.advertiserSelect.value || "all";
       const currentProduct = els.advProductSelect.value || "all";
-      const names = advertiserFilterNames();
-      els.advertiserSelect.innerHTML = `<option value="all">Semua Advertiser</option>` +
-        names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
-      els.advertiserSelect.value = names.includes(currentValue) ? currentValue : "all";
+      if (advertiserApiLoaded) {
+        els.advertiserSelect.innerHTML = `<option value="all">Semua Advertiser</option>` +
+          advertiserApiOptions.advertisers.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+        els.advertiserSelect.value = advertiserApiOptions.advertisers.includes(currentValue) ? currentValue : "all";
+        els.advProductSelect.innerHTML = `<option value="all">Semua Produk</option>` +
+          advertiserApiOptions.products.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+        els.advProductSelect.value = advertiserApiOptions.products.includes(currentProduct) ? currentProduct : "all";
+        return;
+      }
+      els.advertiserSelect.replaceChildren(new Option("Semua Advertiser", "all"));
 
       const products = mainProductNames(advertiserFilterSourceRows());
       els.advProductSelect.innerHTML = `<option value="all">Semua Produk</option>` +
@@ -1736,7 +1872,8 @@ const SHEETS = {
     function advertiserBudgetRowsInRange(start, end) {
       const selectedAdvertiser = els.advertiserSelect.value;
       const selectedProduct = els.advProductSelect.value;
-      return combinedBudgetInputs()
+      const sourceRows = advertiserApiLoaded ? advertiserApiBudgetRows : combinedBudgetInputs();
+      return sourceRows
         .filter(item => {
           const date = parseDateValue(item.date);
           return date &&
@@ -1763,6 +1900,7 @@ const SHEETS = {
     }
 
     function combinedBudgetInputs() {
+      if (advertiserApiLoaded) return advertiserApiBudgetRows;
       return mergeSheetAndLocalInputs(externalBudgetInputs, advertiserBudgetInputs, advertiserBudgetInputKey);
     }
 
@@ -1777,6 +1915,13 @@ const SHEETS = {
       return byDate;
     }
 
+    function selectSavedStaff(input, name) {
+      if (name && !Array.from(input.options).some(option => option.value === name)) {
+        input.add(new Option(name + " (tersimpan)", name));
+      }
+      input.value = name || "";
+    }
+
     function populateBudgetingInputOptions(item = null) {
       const [start, end] = getAdvertiserRange();
       if (start && end) {
@@ -1784,12 +1929,12 @@ const SHEETS = {
         els.budgetingDateInput.max = dateKey(end);
       }
 
-      const advertisers = activeAdvertiserNames();
+      const advertisers = advertiserApiOptions.advertisers;
       els.budgetingAdvertiserInput.innerHTML = advertisers.map(name =>
         `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
       ).join("");
 
-      const products = mainProductNames(advertiserSourceRows());
+      const products = advertiserApiLoaded ? advertiserApiOptions.products : mainProductNames(advertiserSourceRows());
       els.budgetingProductInput.innerHTML = products.map(name =>
         `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
       ).join("");
@@ -1797,7 +1942,7 @@ const SHEETS = {
       if (item) {
         els.budgetingDateInput.value = item.date;
         els.budgetingPlatformInput.value = item.platform || "Meta";
-        els.budgetingAdvertiserInput.value = item.advertiser;
+        selectSavedStaff(els.budgetingAdvertiserInput, item.advertiser);
         els.budgetingProductInput.value = item.product;
       } else {
         const today = startOfDay(new Date());
@@ -1824,28 +1969,44 @@ const SHEETS = {
       els.budgetingInputModal.classList.add("hidden");
     }
 
-    function handleBudgetingSubmit(event) {
+    async function handleBudgetingSubmit(event) {
       event.preventDefault();
       const isEdit = Boolean(editingBudgetingId);
       const payload = {
-        id: editingBudgetingId || `budget-${Date.now()}`,
         date: els.budgetingDateInput.value,
         platform: els.budgetingPlatformInput.value,
-        advertiser: els.budgetingAdvertiserInput.value,
-        product: els.budgetingProductInput.value,
-        budget: parseMoney(els.budgetingBudgetInput.value),
+        adv: els.budgetingAdvertiserInput.value,
+        product_name: els.budgetingProductInput.value,
+        amount: parseMoney(els.budgetingBudgetInput.value),
         impressions: parseMoney(els.budgetingImpressionsInput.value),
-        leadDashboard: parseMoney(els.budgetingLeadInput.value),
-        source: "local",
-        editable: true
+        lead_dashboard: parseMoney(els.budgetingLeadInput.value)
       };
-      const idx = advertiserBudgetInputs.findIndex(item => item.id === payload.id);
-      if (idx >= 0) advertiserBudgetInputs[idx] = payload;
-      else advertiserBudgetInputs.push(payload);
-      saveBudgetingInputs();
-      syncBudgetingInput(payload, isEdit ? "update" : "create");
-      closeBudgetingInputModal();
-      renderAdvertiserReport();
+      const endpoint = isEdit
+        ? `/api/v1/advertiser/budgets/${encodeURIComponent(editingBudgetingId)}`
+        : "/api/v1/advertiser/budgets";
+
+      try {
+        const response = await fetch(endpoint, {
+          method: isEdit ? "PUT" : "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]')?.content || ""
+          },
+          body: JSON.stringify(payload)
+        });
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}));
+          throw new Error(result.message || "Input budgeting gagal disimpan.");
+        }
+
+        closeBudgetingInputModal();
+        await loadAdvertiserDashboard();
+        render();
+      } catch (error) {
+        alert(error.message || "Input budgeting gagal disimpan.");
+      }
     }
 
     function syncBudgetingInput(payload, action = "create") {
@@ -1868,14 +2029,20 @@ const SHEETS = {
       }).catch(() => {});
     }
 
-    function deleteBudgetingInput(id) {
-      if (!BUDGETING_WRITE_ENDPOINT || !id) return;
-      fetch(BUDGETING_WRITE_ENDPOINT, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "delete", id })
-      }).catch(() => {});
+    async function deleteBudgetingInput(id) {
+      if (!id) return;
+      const response = await fetch(`/api/v1/advertiser/budgets/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: {
+          "Accept": "application/json",
+          "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]')?.content || ""
+        }
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.message || "Input budgeting gagal dihapus.");
+      }
     }
 
     function renderAdvertiserBudgetingInputs() {
@@ -1915,14 +2082,10 @@ const SHEETS = {
       `).join("");
       els.budgetingInputBody.innerHTML = totalRow + (bodyRows || `
         <tr>
-          ${reportCell("Belum ada inputan budgeting")}
-          ${reportCell("-")}
-          ${reportCell("-")}
-          ${reportCell("-")}
+          <td colspan="4">Belum ada inputan budgeting</td>
           ${reportCell(currency(0))}
           ${reportCell("0")}
           ${reportCell("0")}
-          ${reportCell("-")}
           ${reportCell("-")}
         </tr>
       `);
@@ -2108,22 +2271,11 @@ const SHEETS = {
       const defaultDate = start && end && today >= startOfDay(start) && today <= startOfDay(end) ? today : start;
       els.csReportDateInput.value = defaultDate ? dateKey(defaultDate) : "";
 
-      const csNames = [...new Set(csSourceRows().map(row => row.cs))]
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      els.csReportCsInput.innerHTML = csNames.map(name =>
-        `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
-      ).join("");
+      const options = csCrmData.options;
+      for (const [input, names] of [[els.csReportCsInput, options.staff], [els.csReportAdvertiserInput, options.advertisers], [els.csReportProductInput, options.products]]) {
+        input.replaceChildren(...names.map(name => new Option(name, name)));
+      }
       if (els.csSelect.value !== "all") els.csReportCsInput.value = els.csSelect.value;
-
-      const advertisers = activeAdvertiserNames();
-      els.csReportAdvertiserInput.innerHTML = advertisers.map(name =>
-        `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
-      ).join("");
-
-      const products = mainProductNames(csSourceRows());
-      els.csReportProductInput.innerHTML = products.map(name =>
-        `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
-      ).join("");
       els.csReportPlatformInput.value = "Meta";
     }
 
@@ -2132,11 +2284,11 @@ const SHEETS = {
       populateCsReportInputOptions();
       if (item) {
         els.csReportDateInput.value = item.date;
-        els.csReportCsInput.value = item.cs;
-        els.csReportAdvertiserInput.value = item.advertiser;
+        selectSavedStaff(els.csReportCsInput, item.cs);
+        selectSavedStaff(els.csReportAdvertiserInput, item.advertiser);
         els.csReportPlatformInput.value = item.platform || "Meta";
         els.csReportProductInput.value = item.product;
-        els.csReportLeadInput.value = item.leadCs || "";
+        els.csReportLeadInput.value = item.leadCs ?? "";
       } else {
         els.csReportLeadInput.value = "";
       }
@@ -2149,62 +2301,28 @@ const SHEETS = {
       els.csReportInputModal.classList.add("hidden");
     }
 
-    function handleCsReportSubmit(event) {
+    async function handleCsReportSubmit(event) {
       event.preventDefault();
-      const isEdit = Boolean(editingCsReportId);
-      const payload = {
-        id: editingCsReportId || `cs-report-${Date.now()}`,
-        date: els.csReportDateInput.value,
-        cs: els.csReportCsInput.value,
-        advertiser: els.csReportAdvertiserInput.value,
-        platform: els.csReportPlatformInput.value,
-        product: els.csReportProductInput.value,
-        leadCs: parseMoney(els.csReportLeadInput.value),
-        source: "local",
-        editable: true
-      };
-      const idx = csReportInputs.findIndex(item => item.id === payload.id);
-      if (idx >= 0) csReportInputs[idx] = payload;
-      else csReportInputs.push(payload);
-      syncCsReportInput(payload, isEdit ? "update" : "create");
-      saveCsReportInputs();
-      closeCsReportInputModal();
-      renderCsReport();
-    }
-
-    function syncCsReportInput(payload, action = "create") {
-      if (!CS_REPORT_WRITE_ENDPOINT) return;
-      fetch(CS_REPORT_WRITE_ENDPOINT, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          id: payload.id,
-          action,
-          tanggal: payload.date,
-          namaCs: payload.cs,
-          namaAdv: payload.advertiser,
-          platform: payload.platform,
-          namaProduk: payload.product,
-          leadCs: payload.leadCs
-        })
-      }).catch(() => {});
-    }
-
-    function deleteCsReportInput(id) {
-      if (!CS_REPORT_WRITE_ENDPOINT || !id) return;
-      fetch(CS_REPORT_WRITE_ENDPOINT, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "delete", id })
-      }).catch(() => {});
+      const button = els.csReportInputForm.querySelector('[type="submit"]');
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const path = editingCsReportId ? "reports/" + editingCsReportId : "reports";
+        await csCrmApi(path, editingCsReportId ? "PUT" : "POST", {
+          date: els.csReportDateInput.value, cs: els.csReportCsInput.value,
+          advertiser: els.csReportAdvertiserInput.value, product: els.csReportProductInput.value,
+          platform: els.csReportPlatformInput.value, lead_cs: parseMoney(els.csReportLeadInput.value)
+        });
+        closeCsReportInputModal();
+        await renderCsReport();
+      } catch (error) { alert(error.message); }
+      finally { button.disabled = false; }
     }
 
     function renderCsReportInputs() {
       const [start, end] = getCsRange();
       if (!start || !end) return;
-      const rows = csReportRowsInRange(start, end)
+      const rows = csCrmData.reports.map(row => ({...row, id: String(row.id), leadCs: Number(row.lead_cs), editable: true, source: "Dashboard"}))
         .sort((a, b) => parseDateValue(b.date) - parseDateValue(a.date));
       const totalLead = rows.reduce((total, row) => total + (row.leadCs || 0), 0);
       const totalRow = `
@@ -2246,6 +2364,8 @@ const SHEETS = {
     }
 
     function updateCsInputs(start, end) {
+      document.getElementById("csMonth").value =
+        start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear() ? dateKey(start).slice(0,7) : "";
       els.csStartDate.value = toInputDate(start);
       els.csEndDate.value = toInputDate(end);
     }
@@ -2292,7 +2412,7 @@ const SHEETS = {
     }
 
     function getCrTarget() {
-      const value = Number(localStorage.getItem("niagakaraTargetCr") || 0);
+      const value = Number(csCrmData?.closing_target ?? localStorage.getItem("niagakaraTargetCr") ?? 0);
       return Number.isFinite(value) ? value : 0;
     }
 
@@ -2437,13 +2557,7 @@ const SHEETS = {
     }
 
     function populateShopeeFilter() {
-      const currentValue = els.shopeeStoreSelect.value || "all";
-      const names = [...new Set(shopeeSourceRows().map(row => row.store || row.type))]
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      els.shopeeStoreSelect.innerHTML = `<option value="all">Semua Toko</option>` +
-        names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
-      els.shopeeStoreSelect.value = names.includes(currentValue) ? currentValue : "all";
+      populateMarketStores("shopee");
     }
 
     function updateShopeeInputs(start, end) {
@@ -2541,20 +2655,7 @@ const SHEETS = {
       const defaultDate = start && end && today >= startOfDay(start) && today <= startOfDay(end) ? today : start;
       els.shopeeBudgetDateInput.value = defaultDate ? dateKey(defaultDate) : "";
 
-      const shopeeMarketplaceRows = shopeeSourceRows();
-      const advertisers = [...new Set(shopeeMarketplaceRows.map(row => row.advertiser))]
-        .filter(name => name && name !== "Tanpa advertiser")
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      els.shopeeBudgetAdvertiserInput.innerHTML = advertisers.map(name =>
-        `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
-      ).join("");
-
-      const stores = [...new Set(shopeeMarketplaceRows.map(row => row.store || row.type))]
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      els.shopeeBudgetStoreInput.innerHTML = stores.map(name =>
-        `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
-      ).join("");
+      marketBudgetOptions("shopee");
       if (els.shopeeStoreSelect.value !== "all") els.shopeeBudgetStoreInput.value = els.shopeeStoreSelect.value;
     }
 
@@ -2564,7 +2665,7 @@ const SHEETS = {
       populateShopeeBudgetInputOptions();
       if (item) {
         els.shopeeBudgetDateInput.value = item.date;
-        els.shopeeBudgetAdvertiserInput.value = item.advertiser;
+        selectSavedStaff(els.shopeeBudgetAdvertiserInput, item.advertiser);
         els.shopeeBudgetStoreInput.value = item.store;
         els.shopeeStoreAdsInput.value = item.storeAds || "";
         els.shopeeStoreRevenueInput.value = item.storeRevenue || "";
@@ -2586,9 +2687,8 @@ const SHEETS = {
       els.shopeeBudgetInputModal.classList.add("hidden");
     }
 
-    function handleShopeeBudgetSubmit(event) {
+    async function handleShopeeBudgetSubmit(event) {
       event.preventDefault();
-      const isEdit = Boolean(editingShopeeBudgetId);
       const products = emptyShopeeProductMetrics();
       els.shopeeProductInputs.querySelectorAll("input[data-shopee-product]").forEach(input => {
         const product = input.dataset.shopeeProduct;
@@ -2606,65 +2706,13 @@ const SHEETS = {
         source: "local",
         editable: true
       };
-      const idx = shopeeBudgetInputs.findIndex(item => item.id === payload.id);
-      if (idx >= 0) shopeeBudgetInputs[idx] = payload;
-      else shopeeBudgetInputs.push(payload);
-      saveShopeeBudgetInputs();
-      syncShopeeBudgetInput(payload, isEdit ? "update" : "create");
-      closeShopeeBudgetInputModal();
-      renderShopeeReport();
-    }
-
-    function syncShopeeBudgetInput(payload, action = "create") {
-      if (!SHOPEE_BUDGET_WRITE_ENDPOINT) return;
-      const productPayload = {};
-      const productFieldMap = {
-        Vitameal: "Vitameal",
-        Waji: "Waji",
-        Eyebost: "Eyebost",
-        "Eyebost Pro": "EyebostPro",
-        Vitasma: "Vitasma",
-        Vitummy: "Vitummy",
-        Bruv: "Bruv"
-      };
-      Object.entries(productFieldMap).forEach(([productName, key]) => {
-        const metrics = payload.products?.[productName] || {};
-        productPayload[`budget${key}`] = metrics.budget || 0;
-        productPayload[`impresi${key}`] = metrics.impressions || 0;
-        productPayload[`klik${key}`] = metrics.clicks || 0;
-      });
-      fetch(SHOPEE_BUDGET_WRITE_ENDPOINT, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          id: payload.id,
-          action,
-          tanggal: payload.date,
-          namaAdvertiser: payload.advertiser,
-          tokoShopee: payload.store,
-          iklanToko: payload.storeAds,
-          omsetToko: payload.storeRevenue,
-          ...productPayload
-        })
-      }).catch(() => {});
-    }
-
-    function deleteShopeeBudgetInput(id) {
-      if (!SHOPEE_BUDGET_WRITE_ENDPOINT || !id) return;
-      fetch(SHOPEE_BUDGET_WRITE_ENDPOINT, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "delete", id })
-      }).catch(() => {});
+      await saveMarketForm("shopee", "budget", payload, editingShopeeBudgetId, event.currentTarget, closeShopeeBudgetInputModal);
     }
 
     function renderShopeeBudgetInputs() {
       const [start, end] = getShopeeRange();
       if (!start || !end) return;
-      const rows = shopeeBudgetRowsInRange(start, end)
-        .sort((a, b) => parseDateValue(b.date) - parseDateValue(a.date));
+      const rows = marketData.shopee?.entries.filter(row => row.kind === "budget") || [];
       const totals = rows.reduce((acc, row) => {
         acc.storeAds += row.storeAds || 0;
         acc.storeRevenue += row.storeRevenue || 0;
@@ -2720,202 +2768,187 @@ const SHEETS = {
       `);
     }
 
-    function useLatestShopeeMonthIfCurrentIsEmpty() {
-      const [start, end] = getShopeeRange();
-      const source = shopeeSourceRows();
-      if (shopeeRowsInRange(start, end).length || !source.length) return false;
-      const latest = source.reduce((max, row) => row.date > max ? row.date : max, source[0].date);
-      updateShopeeInputs(new Date(latest.getFullYear(), latest.getMonth(), 1), new Date(latest.getFullYear(), latest.getMonth() + 1, 0));
-      els.shopeeQuickFilters.querySelectorAll("button").forEach(item => item.classList.remove("active"));
-      return true;
+    const marketData = { shopee: null, tiktok: null };
+    const marketRequests = { shopee: 0, tiktok: 0 };
+
+    async function marketApi(channel, path, method = "GET", body) {
+      const response = await fetch("/api/v1/marketplaces/" + channel + "/" + path, {
+        method, cache: "no-store", headers: { Accept: "application/json", "Content-Type": "application/json",
+          "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]').content },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(Object.values(data.errors || {}).flat()[0] || data.message || "Permintaan gagal.");
+      return data;
     }
 
-    function buildShopeeDailyRows(rows, start, end) {
-      const byDate = new Map();
-      rows.forEach(row => {
-        const key = dateKey(row.date);
-        const item = byDate.get(key) || {
-          date: row.date, budget: 0, dashgoRevenue: 0, dataOrderRevenue: 0,
-          admin: 0, returnRevenue: 0, returnCost: 0
-        };
-        item.dashgoRevenue += row.revenue || 0;
-        if (isReturnStatus(row.status)) {
-          item.returnRevenue += row.revenue || 0;
-          item.returnCost += row.returnCost || 0;
-        }
-        byDate.set(key, item);
-      });
-      shopeeBudgetRowsInRange(start, end).forEach(row => {
-        const date = parseDateValue(row.date);
-        if (!date) return;
-        const key = dateKey(date);
-        const item = byDate.get(key) || {
-          date, budget: 0, dashgoRevenue: 0, dataOrderRevenue: 0,
-          admin: 0, returnRevenue: 0, returnCost: 0
-        };
-        item.budget += totalShopeeBudget(row);
-        item.dataOrderRevenue += row.storeRevenue || 0;
-        byDate.set(key, item);
-      });
-      const adminByDate = adminAmountByDate(adminShopeeSummaryRows, start, end, els.shopeeStoreSelect.value, "totalAdmin");
-      adminByDate.forEach((amount, key) => {
-        const date = parseDateValue(key);
-        if (!date) return;
-        const item = byDate.get(key) || {
-          date, budget: 0, dashgoRevenue: 0, dataOrderRevenue: 0,
-          admin: 0, returnRevenue: 0, returnCost: 0
-        };
-        item.admin += amount;
-        byDate.set(key, item);
-      });
-      return dateRangeSeries(start, end).map(date => byDate.get(dateKey(date)) || {
-        date, budget: 0, dashgoRevenue: 0, dataOrderRevenue: 0, admin: 0, returnRevenue: 0, returnCost: 0
-      });
+    function populateMarketStores(channel) {
+      const select = els[channel + "StoreSelect"];
+      const selected = select.value;
+      const names = marketData[channel]?.stores || [];
+      select.replaceChildren(new Option("Semua Toko", "all"), ...names.map(name => new Option(name, name)));
+      select.value = names.includes(selected) ? selected : "all";
     }
 
-    function renderMarketplaceStatusTable(rows, targetBody) {
-      const totalRevenue = sumRows(rows);
-      const statusOrder = [
-        ["Success", "status-success", "status-progress-success", ["success"]],
-        ["On Progress", "status-delivery", "status-progress-delivery", ["on progress"]],
-        ["Pending Pickup", "status-packing", "status-progress-packing", ["pending pickup"]],
-        ["Paket Hilang", "status-lost", "status-progress-lost", ["paket hilang"]],
-        ["Return", "status-return", "status-progress-return", ["return", "retun"]]
-      ];
-      targetBody.innerHTML = statusOrder.map(([name, className, progressClass, matches]) => {
-        const statusRows = rows.filter(row => matches.includes(normalizeCompare(row.status)));
-        const amount = sumRows(statusRows);
-        const count = countUniqueOrders(statusRows);
-        const pct = percentRatio(amount, totalRevenue);
-        return `
-          <tr>
-            <td><span class="status-chip ${className}">${name}</span></td>
-            <td>${count.toLocaleString("id-ID")}</td>
-            <td>${currency(amount)}</td>
-            <td><div class="status-progress ${progressClass}"><div class="status-progress-top"><span>${percent(pct)}</span></div><div class="status-progress-track"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></div></div></td>
-          </tr>
-        `;
-      }).join("");
+    function marketBudgetOptions(channel) {
+      const data = marketData[channel];
+      for (const [field, names] of [["Store", data?.stores], ["Advertiser", data?.advertisers]]) {
+        els[channel + "Budget" + field + "Input"]
+          .replaceChildren(new Option("Pilih " + (field === "Store" ? "toko" : "advertiser"), ""), ...(names || []).map(name => new Option(name, name)));
+      }
+      const adv = document.getElementById(channel + "AdvSelect").value;
+      if (adv) els[channel + "BudgetAdvertiserInput"].value = adv;
+    }
+
+    async function saveMarketForm(channel, kind, payload, id, form, close) {
+      if (form.dataset.saving) return;
+      form.dataset.saving = "true";
+      try {
+        await marketApi(channel, kind + (id ? "/" + id : ""), id ? "PUT" : "POST", payload);
+        close();
+        if (kind === "admin") await renderAdminMarketplacePage();
+        else await renderMarketReport(channel);
+      } catch (error) {
+        alert("Gagal menyimpan input. " + error.message);
+      } finally {
+        delete form.dataset.saving;
+      }
+    }
+
+    async function deleteMarketBudget(channel, id, button) {
+      button.disabled = true;
+      try {
+        await marketApi(channel, "budget/" + id, "DELETE");
+        await renderMarketReport(channel);
+      } catch (error) {
+        alert("Gagal menghapus budget. " + error.message);
+      } finally {
+        button.disabled = false;
+      }
     }
 
     function renderShopeeReport() {
-      const [start, end] = getShopeeRange();
-      if (!start || !end) return;
-      const rows = shopeeRowsInRange(start, end);
-      const gross = sumRows(rows);
-      const dailyRows = buildShopeeDailyRows(rows, start, end);
-      const shopeeBudgetTotals = dailyRows.reduce((acc, row) => {
-        acc.budget += row.budget || 0;
-        acc.admin += row.admin || 0;
-        return acc;
-      }, { budget: 0, admin: 0 });
-      const totalBudgetAdmin = shopeeBudgetTotals.budget + shopeeBudgetTotals.admin;
-      const returnRows = rows.filter(row => isReturnStatus(row.status));
-      const returnRevenue = sumRows(returnRows);
-      const returnRate = percentRatio(returnRevenue, gross);
-      const returnCost = returnRows.reduce((total, row) => total + (row.returnCost || 0), 0);
-      const nett = gross - returnRevenue - returnCost;
-      const projection = projectionFrom(rows, start, end).value;
-      const [prevStart, prevEnd] = previousRange(start, end);
-      const previousProjection = projectionFrom(shopeeRowsInRange(prevStart, prevEnd), prevStart, prevEnd).value;
-      const cac = percentRatio(totalBudgetAdmin, gross);
-      const roasValue = totalBudgetAdmin > 0 ? gross / totalBudgetAdmin : 0;
+      return renderMarketReport("shopee");
+    }
 
-      els.shopeeGross.textContent = currency(gross);
-      els.shopeeBudgetAdmin.textContent = currency(totalBudgetAdmin);
-      els.shopeeCac.textContent = percent(cac);
-      els.shopeeRoas.textContent = roas(roasValue);
-      renderMarginAlert("shopee", cac);
-      setProjectionMetric(els.shopeeProjection, projection, previousProjection);
-      els.shopeeReturn.textContent = `${currency(returnRevenue)} (${percent(returnRate)})`;
-      els.shopeeReturnCost.textContent = currency(returnCost);
-      els.shopeeNett.textContent = currency(nett);
-      els.shopeeStatus.textContent = `${rows.length.toLocaleString("id-ID")} baris Shopee terbaca`;
-
-      renderMarketplaceStatusTable(rows, els.shopeeStatusBody);
-      renderShopeeDailyReport(dailyRows);
-      renderShopeeBudgetInputs();
-      if (typeof updateChannelTargetBanner === 'function') {
-        updateChannelTargetBanner('shopee', loadMonthlyTargetByMonth(), gross);
+    async function renderMarketReport(channel) {
+      if (activePage !== channel) return;
+      const id = ++marketRequests[channel];
+      const [start, end] = channel === "shopee" ? getShopeeRange() : getTiktokRange();
+      const status = els[channel + "Status"];
+      if (!start || !end || start > end) {
+        status.textContent = "Periksa tanggal awal dan tanggal akhir.";
+        return;
       }
-      if (typeof renderBudgetingProposalTable === 'function') {
-        renderBudgetingProposalTable('shopee', '#shopeeProposalTableBody');
+      const store = els[channel + "StoreSelect"].value;
+      const scoped = Boolean(store && store !== "all");
+      const query = new URLSearchParams({from: dateKey(start), to: dateKey(end)});
+      if (scoped) query.set("store", store);
+      const advSelect = document.getElementById(channel + "AdvSelect");
+      const adv = advSelect.value;
+      if (adv) query.set("adv", adv);
+      status.textContent = "Memuat laporan…";
+      try {
+        const data = await marketApi(channel, "report?" + query);
+        if (id !== marketRequests[channel] || activePage !== channel) return;
+        marketData[channel] = data;
+        advSelect.replaceChildren(new Option("Semua Advertiser",""), ...data.advertisers.map(name => new Option(name,name)));
+        advSelect.value = adv;
+        populateMarketStores(channel);
+        const daily = dateRangeSeries(start, end).map(date => ({
+          date, gross: 0, budget: 0, manual: 0, admin: 0, impressions: 0, leads: 0, returned: 0, shipping: 0
+        }));
+        const days = new Map(daily.map(row => [dateKey(row.date), row]));
+        const statuses = new Map();
+        let orders = 0;
+        data.sales.forEach(sale => {
+          const day = days.get(sale.invoice_date);
+          const gross = Number(sale.gross);
+          const count = Number(sale.orders);
+          day.gross += gross;
+          orders += count;
+          if (isReturnStatus(sale.status)) {
+            day.returned += gross;
+            day.shipping += Number(sale.shipping);
+          }
+          const group = statuses.get(sale.status) || {count: 0, gross: 0};
+          group.count += count;
+          group.gross += gross;
+          statuses.set(sale.status, group);
+        });
+        data.entries.forEach(entry => {
+          const day = days.get(entry.date);
+          if (entry.kind === "admin") day.admin += entry.amount;
+          else {
+            day.budget += entry.amount;
+            day.manual += Number(entry.storeRevenue || entry.dashboardRevenue || 0);
+            day.impressions += Number(entry.impressions || 0);
+            day.leads += Number(entry.leadDashboard || 0);
+          }
+        });
+        const totals = {};
+        for (const key of ["gross","budget","manual","admin","impressions","leads","returned","shipping"]) {
+          totals[key] = daily.reduce((sum, row) => sum + row[key], 0);
+        }
+        const cost = totals.budget + totals.admin;
+        const cac = percentRatio(cost, totals.gross);
+        const today = startOfDay(new Date());
+        const elapsed = daily.filter(row => row.date <= today).length;
+        const sameMonth = dateKey(start).slice(0,7) === dateKey(end).slice(0,7);
+        const monthDays = new Date(end.getFullYear(), end.getMonth()+1, 0).getDate();
+        const metrics = {
+          Gross: currency(totals.gross), Cac: percent(cac), Roas: cost ? roas(totals.gross / cost) : "—",
+          Return: currency(totals.returned) + " (" + percent(percentRatio(totals.returned, totals.gross)) + ")",
+          ReturnCost: currency(totals.shipping), Nett: currency(totals.gross - totals.returned),
+          Projection: sameMonth && elapsed ? currency(totals.gross / elapsed * monthDays) : "—"
+        };
+        for (const [key, value] of Object.entries(metrics)) els[channel + key].textContent = scoped ? "—" : value;
+        els[channel + "BudgetAdmin"].textContent = currency(cost);
+        renderMarginAlert(channel, cac, !scoped && totals.gross > 0);
+        const table = els[channel + "StatusBody"];
+        table.innerHTML = [...statuses].map(([name, row]) => "<tr><td>" + orderStatusBadge(name) + "</td>" +
+          reportCell(row.count.toLocaleString("id-ID")) + reportCell(currency(row.gross)) +
+          reportCell(percent(percentRatio(row.gross, totals.gross))) + "</tr>").join("") ||
+          '<tr><td colspan="4">' + (scoped ? "Nama toko belum tersedia pada transaksi API." : "Belum ada transaksi pada periode ini.") + '</td></tr>';
+        renderMarketDaily(channel, daily, totals, scoped);
+        if (channel === "shopee") renderShopeeBudgetInputs();
+        else { renderTiktokBudgetInputs(); renderTiktokPamTable(); }
+        const monthGross = daily.filter(row => row.date.getMonth() === end.getMonth() && row.date.getFullYear() === end.getFullYear())
+          .reduce((sum, row) => sum + row.gross, 0);
+        showChannelShare(channel, (data.pareto || legacyChannelShares)[channel]);
+        updateChannelTargetBannerWithCustom(channel, getChannelTarget(data.monthly_target, channel, data.pareto), monthGross);
+        if (scoped) {
+          document.getElementById(channel+"ActualDisplay").textContent = "—";
+          document.getElementById(channel+"ProgressPercent").textContent = "—";
+        }
+        renderBudgetingProposalTable(channel, "#" + channel + "ProposalTableBody");
+        status.textContent = scoped ? "Filter toko berlaku pada input budget dan admin. Nama toko belum tersedia pada transaksi Eridigma." :
+          orders.toLocaleString("id-ID") + " transaksi Eridigma";
+        if (adv) status.textContent += " · Biaya admin tercatat per toko. CAC dan ROAS advertiser memakai budget iklan saja.";
+      } catch (error) {
+        if (id === marketRequests[channel]) status.textContent = "Laporan gagal diperbarui. " + error.message;
       }
     }
 
-    function renderShopeeDailyReport(rows) {
-      const totals = rows.reduce((acc, row) => {
-        acc.budget += row.budget;
-        acc.dashgoRevenue += row.dashgoRevenue;
-        acc.dataOrderRevenue += row.dataOrderRevenue;
-        acc.admin += row.admin;
-        return acc;
-      }, { budget: 0, dashgoRevenue: 0, dataOrderRevenue: 0, admin: 0 });
-      const qcRate = 25;
-      const totalBudgetAdmin = totals.budget + totals.admin;
-      const totalCacDashgo = percentRatio(totals.budget, totals.dashgoRevenue);
-      const totalRoasDashgo = totals.budget > 0 ? totals.dashgoRevenue / totals.budget : 0;
-      const totalCacDataOrder = percentRatio(totals.budget, totals.dataOrderRevenue);
-      const totalRoasDataOrder = totals.budget > 0 ? totals.dataOrderRevenue / totals.budget : 0;
-      const totalCacAfterAdmin = percentRatio(totalBudgetAdmin, totals.dashgoRevenue);
-      const totalRoasAfterAdmin = totalBudgetAdmin > 0 ? totals.dashgoRevenue / totalBudgetAdmin : 0;
-      const totalRow = `
-        <tr class="total-row">
-          ${reportCell("TOTAL")}
-          ${reportCell(currency(totals.budget))}
-          ${reportCell(currency(totals.dashgoRevenue))}
-          ${reportCell(percent(totalCacDashgo))}
-          ${reportCell(roas(totalRoasDashgo))}
-          ${reportCell(currency(totals.dataOrderRevenue))}
-          ${reportCell(percent(totalCacDataOrder))}
-          ${reportCell(roas(totalRoasDataOrder))}
-          ${reportCell(percent(qcRate))}
-          ${reportCell(percent(totalCacDashgo + qcRate))}
-          ${reportCell(roas(totalRoasDashgo + qcRate / 100))}
-          ${reportCell(currency(totals.admin))}
-          ${reportCell(currency(totalBudgetAdmin))}
-          ${reportCell(percent(totalCacAfterAdmin))}
-          ${reportCell(roas(totalRoasAfterAdmin))}
-          ${reportCell("-")}
-        </tr>
-      `;
-      let previousRevenue = 0;
-      const bodyRows = rows.map(row => {
-        const budget = row.budget || 0;
-        const admin = row.admin || 0;
-        const totalBudget = budget + admin;
-        const cacDashgo = percentRatio(budget, row.dashgoRevenue);
-        const roasDashgo = budget > 0 ? row.dashgoRevenue / budget : 0;
-        const cacDataOrder = percentRatio(budget, row.dataOrderRevenue);
-        const roasDataOrder = budget > 0 ? row.dataOrderRevenue / budget : 0;
-        const cacAfterAdmin = percentRatio(totalBudget, row.dashgoRevenue);
-        const roasAfterAdmin = totalBudget > 0 ? row.dashgoRevenue / totalBudget : 0;
-        const growth = previousRevenue > 0 ? ((row.dashgoRevenue - previousRevenue) / previousRevenue) * 100 : null;
-        const growthText = growth === null ? "—" : `${growth >= 0 ? "&uarr;" : "&darr;"} ${percent(growth)}`;
-        const growthClass = growth === null ? "" : (growth >= 0 ? "positive-cell" : "negative-cell");
-        previousRevenue = row.dashgoRevenue;
-        return `
-          <tr>
-            ${reportCell(longIndonesianDate(row.date), isHolidayDate(row.date) ? "holiday-cell" : "")}
-            ${reportCell(currency(budget))}
-            ${reportCell(currency(row.dashgoRevenue))}
-            ${reportCell(percent(cacDashgo))}
-            ${reportCell(roas(roasDashgo))}
-            ${reportCell(currency(row.dataOrderRevenue))}
-            ${reportCell(percent(cacDataOrder))}
-            ${reportCell(roas(roasDataOrder))}
-            ${reportCell(percent(qcRate))}
-            ${reportCell(percent(cacDashgo + qcRate))}
-            ${reportCell(roas(roasDashgo + qcRate / 100))}
-            ${reportCell(currency(admin))}
-            ${reportCell(currency(totalBudget))}
-            ${reportCell(percent(cacAfterAdmin))}
-            ${reportCell(roas(roasAfterAdmin))}
-            ${reportCell(growthText, growthClass)}
-          </tr>
-        `;
-      }).join("");
-      els.shopeeDailyReportBody.innerHTML = totalRow + bodyRows;
+    function renderMarketDaily(channel, rows, totals, scoped) {
+      const ratio = (amount, base) => base > 0 ? percent(100 * amount / base) : "—";
+      const multiple = (gross, cost) => cost > 0 ? roas(gross / cost) : "—";
+      const cells = (row, label, previous) => {
+        const cost = row.budget + row.admin;
+        const api = value => scoped ? "—" : value;
+        const values = [label, currency(row.budget), api(currency(row.gross)), api(ratio(row.budget, row.gross)),
+          api(multiple(row.gross, row.budget)), currency(row.manual), ratio(row.budget, row.manual), multiple(row.manual, row.budget)];
+        if (channel === "tiktok") values.push(row.impressions.toLocaleString("id-ID"), row.leads.toLocaleString("id-ID"),
+          row.leads ? currency(row.budget / row.leads) : "—");
+        const estimatedRate = channel === "shopee" ? 25 : 17;
+        const estimatedCost = row.budget + row.gross * estimatedRate / 100;
+        values.push(percent(estimatedRate), api(ratio(estimatedCost, row.gross)), api(multiple(row.gross, estimatedCost)),
+          currency(row.admin), currency(cost), api(ratio(cost, row.gross)), api(multiple(row.gross, cost)),
+          api(previous > 0 ? ratio(row.gross - previous, previous) : "—"));
+        return values.map(value => reportCell(value)).join("");
+      };
+      els[channel + "DailyReportBody"].innerHTML = '<tr class="total-row">' + cells(totals, "TOTAL", null) + "</tr>" +
+        rows.map((row, index) => "<tr>" + cells(row, longIndonesianDate(row.date), rows[index-1]?.gross) + "</tr>").join("");
     }
 
     function tiktokSourceRows() {
@@ -2926,18 +2959,16 @@ const SHEETS = {
       return allRows.filter(row => row.source === "Marketplace");
     }
 
+    let adminStores = {};
+    let savedAdminRows = [];
+    let adminMarketRequest = 0;
+
     function marketplacePlatforms() {
-      return [...new Set(marketplaceRows().map(row => row.type))]
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
+      return ["Shopee", "Tiktokshop"];
     }
 
     function marketplaceStores(platform = "all") {
-      return [...new Set(marketplaceRows()
-        .filter(row => platform === "all" || row.type === platform)
-        .map(row => row.store || row.type))]
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
+      return platform === "all" ? Object.values(adminStores).flat() : adminStores[platform === "Shopee" ? "shopee" : "tiktok"] || [];
     }
 
     function updateAdminMarketplaceInputs(start, end) {
@@ -2964,17 +2995,6 @@ const SHEETS = {
       els.adminMarketplaceStoreFilter.innerHTML = `<option value="all">Semua Toko</option>` +
         stores.map(store => `<option value="${escapeHtml(store)}">${escapeHtml(store)}</option>`).join("");
       els.adminMarketplaceStoreFilter.value = stores.includes(currentStore) ? currentStore : "all";
-    }
-
-    function adminMarketplaceRowsInRange(start, end) {
-      const platform = els.adminMarketplacePlatformFilter.value;
-      const store = els.adminMarketplaceStoreFilter.value;
-      return marketplaceRows().filter(row =>
-        row.date >= startOfDay(start) &&
-        row.date <= startOfDay(end) &&
-        (platform === "all" || row.type === platform) &&
-        (store === "all" || row.store === store)
-      );
     }
 
     function adminSummaryRowsInRange(rows, start, end) {
@@ -3037,17 +3057,15 @@ const SHEETS = {
     }
 
     function weeklyRowsInRange(start, end) {
-      const budgetRows = combinedBudgetInputs().filter(item => {
+      const budgetRows = weeklyReport.budgets.filter(item => {
         const date = parseDateValue(item.date);
         const product = canonicalProductName(item.product);
         return date &&
           date >= startOfDay(start) &&
           date <= startOfDay(end) &&
-          isBudgetPlatformLabel(item.platform) &&
-          isAdvertiserLabel(item.advertiser) &&
-          isBudgetProductLabel(product);
+          Boolean(product);
       });
-      const revenueRows = grossAdvertiserRows(advertiserSourceRows()).filter(row =>
+      const revenueRows = weeklyReport.rows.filter(row => row.segment === "ADV").filter(row =>
         row.date >= startOfDay(start) && row.date <= startOfDay(end)
       );
       const budgetMap = new Map();
@@ -3124,21 +3142,21 @@ const SHEETS = {
 
     function weeklyProductRowsInRange(start, end) {
       const budgetByProduct = new Map();
-      combinedBudgetInputs().forEach(item => {
+      weeklyReport.budgets.forEach(item => {
         const date = parseDateValue(item.date);
         if (!date || date < startOfDay(start) || date > startOfDay(end)) return;
         const product = canonicalProductName(item.product);
         budgetByProduct.set(product, (budgetByProduct.get(product) || 0) + (item.budget || 0));
       });
       const grossByProduct = new Map();
-      grossAdvertiserRows(advertiserSourceRows()).filter(row =>
+      weeklyReport.rows.filter(row => row.segment === "ADV").filter(row =>
         row.date >= startOfDay(start) && row.date <= startOfDay(end)
       ).forEach(row => {
         const product = canonicalProductName(row.product);
         grossByProduct.set(product, (grossByProduct.get(product) || 0) + (row.revenue || 0));
       });
       const crmByProduct = new Map();
-      grossAdvertiserRows(crmSourceRows()).filter(row =>
+      weeklyReport.rows.filter(row => row.segment === "CRM").filter(row =>
         row.date >= startOfDay(start) && row.date <= startOfDay(end)
       ).forEach(row => {
         const product = canonicalProductName(row.product);
@@ -3207,7 +3225,7 @@ const SHEETS = {
     };
 
     function getPreviousWeekDeficit(currentStart, currentEnd) {
-        const savedTarget = loadMonthlyTarget();
+        const savedTarget = weeklyReport.target;
         if (!savedTarget || savedTarget <= 0) return 0;
         
         const baseWeeklyTarget = savedTarget / 4;
@@ -3217,7 +3235,7 @@ const SHEETS = {
         const prevEnd = new Date(currentEnd.getTime() - 7 * 24 * 60 * 60 * 1000);
         
         // Sum revenue of previous week
-        const prevRows = weeklyRowsInRange(prevStart, prevEnd).detailRows;
+        const prevRows = weeklyReport.rows.filter(row => row.date >= prevStart && row.date <= prevEnd);
         const prevRevenue = prevRows.reduce((sum, r) => sum + (r.revenue || 0), 0);
         
         // Deficit is target - actual
@@ -3249,10 +3267,12 @@ const SHEETS = {
         });
 
         // Calculate targets per category based on pareto
-        const shopeeTotalTarget = (weeklyTarget * PARETO_PLATFORMS.shopee) / 100;
-        const tiktokshopTotalTarget = (weeklyTarget * PARETO_PLATFORMS.tiktokshop) / 100;
-        const soscomTotalTarget = (weeklyTarget * PARETO_PLATFORMS.soscom) / 100;
-        const crmTotalTarget = (weeklyTarget * PARETO_PLATFORMS.crm) / 100;
+        const shares = weeklyReport.pareto;
+        const platformShares = shares ? {shopee:shares.shopee, tiktokshop:shares.tiktok, soscom:shares.adv, crm:shares.crm} : PARETO_PLATFORMS;
+        const shopeeTotalTarget = (weeklyTarget * platformShares.shopee) / 100;
+        const tiktokshopTotalTarget = (weeklyTarget * platformShares.tiktokshop) / 100;
+        const soscomTotalTarget = (weeklyTarget * platformShares.soscom) / 100;
+        const crmTotalTarget = (weeklyTarget * platformShares.crm) / 100;
 
         return detailRows.map((row, index) => {
             const platform = (row.platform || '').toLowerCase();
@@ -3264,10 +3284,10 @@ const SHEETS = {
 
             if (platform.includes('shopee')) {
                 targetRevenue = shopeeRows.length > 0 ? shopeeTotalTarget / shopeeRows.length : 0;
-                paretoPercent = PARETO_PLATFORMS.shopee / (shopeeRows.length || 1);
+                paretoPercent = platformShares.shopee / (shopeeRows.length || 1);
             } else if (platform.includes('tiktokshop')) {
                 targetRevenue = tiktokshopRows.length > 0 ? tiktokshopTotalTarget / tiktokshopRows.length : 0;
-                paretoPercent = PARETO_PLATFORMS.tiktokshop / (tiktokshopRows.length || 1);
+                paretoPercent = platformShares.tiktokshop / (tiktokshopRows.length || 1);
             } else if (platform.includes('meta') || platform.includes('facebook') || platform.includes('instagram') || platform.includes('google') || platform.includes('tiktok')) {
                 // Soscom/Meta - divided by advertisers and products
                 // Count unique soscom advertisers
@@ -3276,9 +3296,9 @@ const SHEETS = {
                 
                 // Let's check advertiser specific pareto
                 let advTarget = soscomTotalTarget / advCount;
-                let advPercent = PARETO_PLATFORMS.soscom / advCount;
+                let advPercent = platformShares.soscom / advCount;
                 
-                if (advertiser.includes('multazim')) {
+                if (!shares && advertiser.includes('multazim')) {
                     advTarget = (weeklyTarget * PARETO_ADVERTISERS.multazim) / 100;
                     advPercent = PARETO_ADVERTISERS.multazim;
                 }
@@ -3286,13 +3306,13 @@ const SHEETS = {
                 // Count products for this advertiser
                 const advProductRows = soscomRows.filter(r => (r.advertiser || '').toLowerCase() === advertiser);
                 const uniqueProducts = [...new Set(advProductRows.map(r => (r.product || '').toLowerCase()))];
-                const prodCount = uniqueProducts.length || 1;
+                const prodCount = (shares ? advProductRows.length : uniqueProducts.length) || 1;
 
                 targetRevenue = advTarget / prodCount;
                 paretoPercent = advPercent / prodCount;
             } else {
                 targetRevenue = crmRows.length > 0 ? crmTotalTarget / crmRows.length : 0;
-                paretoPercent = PARETO_PLATFORMS.crm / (crmRows.length || 1);
+                paretoPercent = platformShares.crm / (crmRows.length || 1);
             }
 
             // Recommended Budget = targetRevenue * (historicalCAC / 100)
@@ -3383,15 +3403,15 @@ const SHEETS = {
       [
         {
           platform: "Shopee",
-          rows: shopeeSourceRows().filter(row => row.date >= startOfDay(start) && row.date <= startOfDay(end)),
-          budgets: combinedShopeeBudgetInputs(),
-          budgetValue: item => totalShopeeBudget(item)
+          rows: weeklyReport.rows.filter(row => row.segment === "Shopee").filter(row => row.date >= startOfDay(start) && row.date <= startOfDay(end)),
+          budgets: weeklyReport.marketplace.filter(row => row.channel === "shopee" && row.kind === "budget"),
+          budgetValue: item => Number(item.amount)
         },
         {
           platform: "Tiktokshop",
-          rows: tiktokSourceRows().filter(row => row.date >= startOfDay(start) && row.date <= startOfDay(end)),
-          budgets: combinedTiktokBudgetInputs(),
-          budgetValue: item => item.budget || 0
+          rows: weeklyReport.rows.filter(row => row.segment === "Tiktokshop").filter(row => row.date >= startOfDay(start) && row.date <= startOfDay(end)),
+          budgets: weeklyReport.marketplace.filter(row => row.channel === "tiktok" && row.kind === "budget"),
+          budgetValue: item => Number(item.amount)
         }
       ].forEach(group => {
         const revenueMap = new Map();
@@ -3431,47 +3451,34 @@ const SHEETS = {
       return marketplaceRows;
     }
 
-    function weeklyAdminCostForRow(row, start, end, settings, platformTotals = new Map()) {
-      const platform = normalizeCompare(row.platform);
-      if (platform.includes("shopee")) {
-        const realAdmin = adminShopeeSummaryRows.reduce((total, item) =>
-          item.date >= startOfDay(start) && item.date <= startOfDay(end) ? total + (item.totalAdmin || 0) : total, 0);
-        if (realAdmin) {
-          const total = platformTotals.get("shopee") || 0;
-          return total > 0 ? realAdmin * (((row.revenue || 0) || (row.budget || 0)) / total) : 0;
-        }
-        return (row.revenue || 0) * ((settings.shopeeAdmin + settings.shopeeTax) / 100);
-      }
-      if (platform.includes("tiktok")) {
-        const realAdmin = adminTiktokSummaryRows.reduce((total, item) =>
-          item.date >= startOfDay(start) && item.date <= startOfDay(end) ? total + (item.totalBiayaAdmin || 0) : total, 0);
-        if (realAdmin) {
-          const total = platformTotals.get("tiktok") || 0;
-          return total > 0 ? realAdmin * (((row.revenue || 0) || (row.budget || 0)) / total) : 0;
-        }
-        return (row.revenue || 0) * (settings.tiktokAdmin / 100);
-      }
-      return 0;
-    }
-
-    function withWeeklyAdminRows(rows, start, end, settings) {
-      const platformTotals = rows.reduce((map, row) => {
+    function withWeeklyAdminRows(rows, start, end) {
+      const from = dateKey(start);
+      const to = dateKey(end);
+      const fees = new Map();
+      weeklyReport.marketplace.filter(item => item.kind === "admin" && item.date >= from && item.date <= to)
+        .forEach(item => {
+          const platform = item.channel === "shopee" ? "shopee" : "tiktokshop";
+          fees.set(platform, (fees.get(platform) || 0) + Number(item.amount));
+        });
+      const weights = new Map();
+      rows.forEach(row => {
         const platform = normalizeCompare(row.platform);
-        const weight = (row.revenue || 0) || (row.budget || 0);
-        if (platform.includes("shopee")) map.set("shopee", (map.get("shopee") || 0) + weight);
-        if (platform.includes("tiktok")) map.set("tiktok", (map.get("tiktok") || 0) + weight);
-        return map;
-      }, new Map());
-      return rows.map(row => {
-        const adminCost = weeklyAdminCostForRow(row, start, end, settings, platformTotals);
-        const budgetAdmin = (row.budget || 0) + adminCost;
-        return {
-          ...row,
-          adminCost,
-          budgetAdmin,
-          cacAfterAdmin: percentRatio(budgetAdmin, row.revenue)
-        };
+        weights.set(platform, (weights.get(platform) || 0) + Math.max(0, row.revenue || row.budget || 0));
       });
+      const reviewed = rows.map(row => {
+        const platform = normalizeCompare(row.platform);
+        const weight = weights.get(platform);
+        const adminCost = weight ? (fees.get(platform) || 0) * Math.max(0, row.revenue || row.budget || 0) / weight : 0;
+        const budgetAdmin = row.budget + adminCost;
+        return {...row, adminCost, budgetAdmin, cacAfterAdmin: percentRatio(budgetAdmin, row.revenue)};
+      });
+      fees.forEach((adminCost, platform) => {
+        if (adminCost && !weights.get(platform)) reviewed.push({
+          advertiser:"Belum teralokasi", platform:platform === "shopee" ? "Shopee" : "Tiktokshop",
+          product:"Biaya admin toko", budget:0, revenue:0, cac:0, adminCost, budgetAdmin:adminCost, cacAfterAdmin:0
+        });
+      });
+      return reviewed;
     }
 
     function budgetProposalSeed(rows, settings, targetCrmRevenue = 0) {
@@ -3513,7 +3520,7 @@ const SHEETS = {
     function ensureBudgetProposalRows(recommendations, settings, targetCrmRevenue = 0, weeklyTarget = 0) {
       const [start, end] = getSelectedWeekRange();
       const periodKey = `${dateKey(start)}|${dateKey(end)}`;
-      const seed = budgetProposalSeed(recommendations, settings, targetCrmRevenue);
+      const seed = JSON.stringify([weeklyTarget, weeklyReport.pareto, budgetProposalSeed(recommendations, settings, targetCrmRevenue)]);
 
       // If this period is locked, don't rebuild proposal rows
       if (weeklyProposalLockedPeriod === periodKey && weeklyProposalRows.length) {
@@ -3575,19 +3582,19 @@ const SHEETS = {
     }
 
     function renderProposalOptions() {
-      const advertisers = [...new Set([
-        ...activeAdvertiserNames(),
-        ...shopeeSourceRows().map(row => row.advertiser),
-        ...tiktokSourceRows().map(row => row.advertiser)
-      ])].filter(name => name && name !== "Tanpa advertiser").sort((a, b) => a.localeCompare(b, "id-ID"));
-      advertisers.unshift("CRM");
-      const platforms = ["CRM", "Meta", "Meta Interaksi WA", "Meta Interaksi Bx", "Tiktok", "Google", "Shopee", "Tiktokshop"];
-      const products = [...new Set([...mainProductNames(allRows), "Shopee", "Tiktokshop"])]
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      els.weeklyAdvertiserOptions.innerHTML = advertisers.map(item => `<option value="${escapeHtml(item)}"></option>`).join("");
+      const platforms = [...new Set(weeklyReport.rows.map(row => row.platformAdvertiser).filter(Boolean))].sort();
+      const products = [...new Set([...weeklyReport.products, "Shopee", "Tiktokshop"])];
       els.weeklyPlatformOptions.innerHTML = platforms.map(item => `<option value="${escapeHtml(item)}"></option>`).join("");
       els.weeklyProductOptions.innerHTML = products.map(item => `<option value="${escapeHtml(item)}"></option>`).join("");
+    }
+
+    function proposalAdvertiserOptions(current) {
+      const recent = weeklyReport.advertisers || [];
+      const names = current && !recent.includes(current) ? [current, ...recent] : recent;
+      return '<option value="">Pilih advertiser</option>' + names.map(name =>
+        '<option value="' + escapeHtml(name) + '"' + (name === current ? ' selected' : '') + '>' +
+          escapeHtml(name) + '</option>'
+      ).join("");
     }
 
     function renderBudgetProposalRows(settings) {
@@ -3626,7 +3633,7 @@ const SHEETS = {
           const isCrm = calc.isCrm;
           return `
             <tr data-proposal-id="${escapeHtml(row.id)}"${isCrm ? ' style="background:#f5f3ff;"' : ""}>
-              <td><input class="table-input" data-proposal-field="advertiser" list="weeklyAdvertiserOptions" value="${escapeHtml(row.advertiser)}"${disabledAttr}></td>
+              <td><select class="table-input" data-proposal-field="advertiser"${disabledAttr}>${proposalAdvertiserOptions(row.advertiser)}</select></td>
               <td><input class="table-input" data-proposal-field="platform" list="weeklyPlatformOptions" value="${escapeHtml(row.platform)}"${disabledAttr}></td>
               <td><input class="table-input" data-proposal-field="product" list="weeklyProductOptions" value="${escapeHtml(row.product)}"${disabledAttr}></td>
               <td>${isCrm ? `<span style="font-size:12px;font-weight:600;color:#6d28d9;">CRM</span>` : `
@@ -3715,7 +3722,7 @@ const SHEETS = {
     }
 
     function crmRevenueInRange(start, end) {
-      return grossAdvertiserRows(crmSourceRows()).filter(row =>
+      return weeklyReport.rows.filter(row => row.segment === "CRM").filter(row =>
         row.date >= startOfDay(start) && row.date <= startOfDay(end)
       ).reduce((total, row) => total + (row.revenue || 0), 0);
     }
@@ -3855,27 +3862,6 @@ const SHEETS = {
 
     // ─── TARGET MANAGEMENT & WARNING SYSTEM ──────────────────────────────────
     // Target bulanan & revenue progress tracking
-    const TARGET_STORAGE_KEY = "ngkr_monthly_target";
-
-    function loadMonthlyTarget() {
-      try {
-        const saved = localStorage.getItem(TARGET_STORAGE_KEY);
-        if (!saved) return 0;
-        const value = parseFloat(saved);
-        return isNaN(value) ? 0 : value;
-      } catch (_) {
-        return 0;
-      }
-    }
-
-    function saveMonthlyTarget(value) {
-      try {
-        localStorage.setItem(TARGET_STORAGE_KEY, String(value));
-        return true;
-      } catch (_) {
-        return false;
-      }
-    }
 
     function updateTargetProgress(weeklyRevenue, monthlyRevenue, monthlyTarget) {
       if (!monthlyTarget || monthlyTarget <= 0) {
@@ -4012,32 +3998,74 @@ const SHEETS = {
       };
     }
 
-    function renderWoWComparison(wowData) {
-      // We'll implement this when we add the UI for WoW comparison
-      return `
-        <div class="wow-comparison">
-          <div class="wow-item ${wowData.budget.direction}">
-            <span>Budget</span>
-            <strong>${wowData.budget.percent.toFixed(1)}% ${wowData.budget.direction === 'up' ? '↗' : '↘'}</strong>
-          </div>
-          <div class="wow-item ${wowData.revenue.direction}">
-            <span>Revenue</span>
-            <strong>${wowData.revenue.percent.toFixed(1)}% ${wowData.revenue.direction === 'up' ? '↗' : '↘'}</strong>
-          </div>
-          <div class="wow-item ${wowData.cac.direction}">
-            <span>CAC</span>
-            <strong>${wowData.cac.percent.toFixed(1)}% ${wowData.cac.direction === 'up' ? '↗' : '↘'}</strong>
-          </div>
-          <div class="wow-item ${wowData.pam.direction}">
-            <span>PAM</span>
-            <strong>${wowData.pam.percent.toFixed(1)}% ${wowData.pam.direction === 'up' ? '↗' : '↘'}</strong>
-          </div>
-        </div>
-      `;
+    const reportCache = new Map();
+    let weeklyReport = {rows: [], budgets: [], marketplace: [], products: []};
+    let productReport = {rows: [], products: []};
+    let returnRows = [];
+    const reportVersions = {};
+
+    function operationLines(sale) {
+      const platform = String(sale.adv_platform || "").trim();
+      const normalized = platform.toLowerCase().replace(/\s+/g, "");
+      const marketplace = ["shopee", "tiktokshop"].includes(normalized);
+      const repeat = Number(sale.cs_ro) === 1 || normalized === "crm";
+      const segment = marketplace ? (normalized === "shopee" ? "Shopee" : "Tiktokshop") :
+        repeat ? "CRM" : normalized.includes("meta") ? "ADV" : "Lainnya";
+      const base = {
+        segment, source: marketplace ? "Marketplace" : "Webot", platformAdvertiser: platform,
+        type: marketplace ? segment : repeat ? "Repeat Customer" : "New Customer",
+        advertiser: sale.adv || "", cs: sale.cs_name || "", orderId: String(sale.code || sale.id),
+        date: parseDateValue(sale.invoice_date), status: sale.status, resi: sale.tracking_no,
+        returnDate: parseDateValue(sale.return_date), province: sale.province, expedition: sale.expedition,
+        customerName: sale.customer_name, customerPhoneRaw: sale.customer_phone, customerPhone: cleanPhone(sale.customer_phone),
+        returnCost: sale.shipping_fee == null ? null : Number(sale.shipping_fee)
+      };
+      const lines = sale.items.map(item => ({...base, product: item.product_name, quantity: Number(item.quantity), revenue: Number(item.omset)}));
+      const remainder = Math.round(100 * (Number(sale.omset) - lines.reduce((sum, item) => sum + item.revenue, 0))) / 100;
+      if (remainder || !lines.length) lines.push({...base, product: "Tanpa rincian produk", quantity: 0, revenue: remainder});
+      return lines;
     }
 
-    function renderWeeklyBudgetingPage() {
+    async function fetchOperations(page, start, end) {
+      const query = new URLSearchParams();
+      if (start && end) { query.set("from", dateKey(start)); query.set("to", dateKey(end)); }
+      let result;
+      do {
+        const response = await fetch("/api/v1/operations/" + page + "?" + query, {cache:"no-store", headers:{Accept:"application/json"}});
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        if (!result) result = {...data, rows:[], budgets:(data.budgets || []).map(row => ({...row, budget:Number(row.budget)}))};
+        for (const sale of data.rows) result.rows.push(...operationLines(sale));
+        if (!data.after) return result;
+        query.set("after", data.after);
+      } while (true);
+    }
+
+    async function periodReport(page, start, end, status, scope = page) {
+      const key = dateKey(start) + "|" + dateKey(end);
+      const version = reportVersions[scope] = (reportVersions[scope] || 0) + 1;
+      let cached = reportCache.get(scope);
+      if (cached?.key !== key) {
+        status.textContent = "Memuat data Eridigma…";
+        cached = {key, promise:fetchOperations(page, start, end)};
+        reportCache.set(scope, cached);
+      }
+      try {
+        const data = await cached.promise;
+        return version === reportVersions[scope] ? data : null;
+      } catch (error) {
+        if (reportCache.get(scope) === cached) reportCache.delete(scope);
+        if (version === reportVersions[scope]) status.textContent = "Gagal memuat data Eridigma. " + error.message;
+        return null;
+      }
+    }
+
+    async function renderWeeklyBudgetingPage() {
+      if (activePage !== "weekly-budgeting") return;
       const [start, end] = getSelectedWeekRange();
+      const data = await periodReport("weekly", addDays(start,-21), end, els.weeklyAdvertiserStatus);
+      if (!data || activePage !== "weekly-budgeting") return;
+      weeklyReport = data;
       const periodKeyNow = `${dateKey(start)}|${dateKey(end)}`;
       if (periodKeyNow !== lastLoadedProposalPeriodKey) {
         loadProposalForCurrentPeriod();
@@ -4048,14 +4076,14 @@ const SHEETS = {
       const settings = currentWeeklySettings();
       const { detailRows, advertiserTotals } = weeklyRowsInRange(start, end);
       const marketplaceReviewRows = weeklyMarketplaceRowsInRange(start, end);
-      const reviewRows = withWeeklyAdminRows(detailRows.concat(marketplaceReviewRows), start, end, settings);
+      const reviewRows = withWeeklyAdminRows(detailRows.concat(marketplaceReviewRows), start, end);
       const proposalSourceRows = reviewRows;
       const productRows = weeklyProductRowsInRange(start, end);
       const weeklyCrmRevenue = crmRevenueInRange(start, end);
       const targetCrmRevenue = weeklyCrmRevenue;
       const [cStart, cEnd] = getSelectedWeekRange();
       const prevDeficit = getPreviousWeekDeficit(cStart, cEnd);
-      const baseWeeklyTarget = (loadMonthlyTarget() || 0) / 4;
+      const baseWeeklyTarget = (weeklyReport.target || 0) / 4;
       const weeklyTarget = baseWeeklyTarget > 0 ? baseWeeklyTarget + prevDeficit : 0;
 
       // Update deficit display in UI
@@ -4163,15 +4191,17 @@ const SHEETS = {
         </tr>
       `).join("") || `<tr><td colspan="7">Belum ada data produk pada periode ini.</td></tr>`;
       renderBudgetProposalRows(settings);
+      renderWoWComparison();
+      if (typeof Chart !== "undefined") renderTrendChart();
     }
 
-    function renderAdminShopeeTable(start, end) {
+    function renderAdminShopeeTable(start, end, source) {
       const platform = normalizeCompare(els.adminMarketplacePlatformFilter.value);
       if (platform !== "all" && !platform.includes("shopee")) {
         els.adminShopeeBody.innerHTML = `<tr><td colspan="21">Filter platform sedang bukan Shopee.</td></tr>`;
         return;
       }
-      const rows = adminSummaryRowsInRange(adminShopeeSummaryRows, start, end);
+      const rows = adminSummaryRowsInRange(source, start, end);
       if (!rows.length) {
         els.adminShopeeBody.innerHTML = `<tr><td colspan="21">Belum ada data Admin Shopee pada filter ini.</td></tr>`;
         return;
@@ -4228,13 +4258,13 @@ const SHEETS = {
       `;
     }
 
-    function renderAdminTiktokTable(start, end) {
+    function renderAdminTiktokTable(start, end, source) {
       const platform = normalizeCompare(els.adminMarketplacePlatformFilter.value);
       if (platform !== "all" && !platform.includes("tiktok")) {
         els.adminTiktokBody.innerHTML = `<tr><td colspan="13">Filter platform sedang bukan Tiktokshop.</td></tr>`;
         return;
       }
-      const rows = adminSummaryRowsInRange(adminTiktokSummaryRows, start, end);
+      const rows = adminSummaryRowsInRange(source, start, end);
       if (!rows.length) {
         els.adminTiktokBody.innerHTML = `<tr><td colspan="13">Belum ada data Admin Tiktokshop pada filter ini.</td></tr>`;
         return;
@@ -4275,16 +4305,40 @@ const SHEETS = {
       `;
     }
 
-    function renderAdminMarketplacePage() {
+    async function renderAdminMarketplacePage() {
+      if (activePage !== "admin-marketplace") return;
+      const id = ++adminMarketRequest;
       const [start, end] = getAdminMarketplaceRange();
-      if (!start || !end) return;
-      const rows = adminMarketplaceRowsInRange(start, end);
-      els.adminMarketplacePlatformCount.textContent = new Set(rows.map(row => row.type)).size.toLocaleString("id-ID");
-      els.adminMarketplaceStoreCount.textContent = new Set(rows.map(row => row.store)).size.toLocaleString("id-ID");
-      els.adminMarketplaceRowCount.textContent = rows.length.toLocaleString("id-ID");
-      els.adminMarketplaceStatus.textContent = `${rows.length.toLocaleString("id-ID")} baris marketplace terbaca`;
-      renderAdminShopeeTable(start, end);
-      renderAdminTiktokTable(start, end);
+      if (!start || !end || start > end) {
+        els.adminMarketplaceStatus.textContent = "Periksa tanggal filter.";
+        return;
+      }
+      try {
+        const query = new URLSearchParams({from: dateKey(start), to: dateKey(end)});
+        const response = await fetch("/api/v1/marketplaces/admin?" + query, {headers: {Accept: "application/json"}, cache: "no-store"});
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        if (id !== adminMarketRequest) return;
+        adminStores = data.stores;
+        savedAdminRows = data.rows.map(row => {
+          const type = row.channel === "shopee" ? "Shopee" : "Tiktokshop";
+          const raw = {Tanggal: row.date, Toko: row.store};
+          adminMarketplaceFieldsFor(type).forEach((name, index) => raw[name] = row.components[index]);
+          const normalized = type === "Shopee" ? normalizeAdminShopeeRows([raw]) : normalizeAdminTiktokRows([raw]);
+          return {...normalized[0], type};
+        });
+        populateAdminMarketplaceFilters();
+        const platform = els.adminMarketplacePlatformFilter.value;
+        const rows = adminSummaryRowsInRange(savedAdminRows.filter(row => platform === "all" || row.type === platform), start, end);
+        els.adminMarketplacePlatformCount.textContent = new Set(rows.map(row => row.type)).size;
+        els.adminMarketplaceStoreCount.textContent = new Set(rows.map(row => row.store)).size;
+        els.adminMarketplaceRowCount.textContent = rows.length;
+        els.adminMarketplaceStatus.textContent = rows.length + " input biaya admin tersimpan";
+        renderAdminShopeeTable(start, end, rows.filter(row => row.type === "Shopee"));
+        renderAdminTiktokTable(start, end, rows.filter(row => row.type === "Tiktokshop"));
+      } catch (error) {
+        if (id === adminMarketRequest) els.adminMarketplaceStatus.textContent = "Gagal memuat biaya admin. " + error.message;
+      }
     }
 
     function populateAdminMarketplaceInputOptions() {
@@ -4306,11 +4360,10 @@ const SHEETS = {
     }
 
     function populateAdminMarketplaceInputStores() {
-      const platform = els.adminMarketplacePlatformInput.value;
-      const stores = marketplaceStores(platform);
-      els.adminMarketplaceStoreInput.innerHTML = stores.map(store =>
-        `<option value="${escapeHtml(store)}">${escapeHtml(store)}</option>`
-      ).join("");
+      const store = els.adminMarketplaceStoreFilter.value;
+      const stores = marketplaceStores(els.adminMarketplacePlatformInput.value);
+      els.adminMarketplaceStoreInput.replaceChildren(...stores.map(name => new Option(name, name)));
+      if (stores.includes(store)) els.adminMarketplaceStoreInput.value = store;
     }
 
     function adminMarketplaceFieldsFor(platform) {
@@ -4371,6 +4424,7 @@ const SHEETS = {
     }
 
     function goToAdminMarketplaceStepTwo() {
+      if (!els.adminMarketplaceInputForm.reportValidity()) return;
       renderAdminMarketplaceDynamicFields();
       els.adminMarketplaceStepOne.classList.add("hidden");
       els.adminMarketplaceStepTwo.classList.remove("hidden");
@@ -4381,20 +4435,16 @@ const SHEETS = {
       els.adminMarketplaceStepOne.classList.remove("hidden");
     }
 
-    function handleAdminMarketplaceSubmit(event) {
+    async function handleAdminMarketplaceSubmit(event) {
       event.preventDefault();
-      closeAdminMarketplaceInputModal();
-      renderAdminMarketplacePage();
+      const channel = els.adminMarketplacePlatformInput.value === "Shopee" ? "shopee" : "tiktok";
+      const components = [...els.adminMarketplaceDynamicFields.querySelectorAll("input")].map(input => parseMoney(input.value));
+      await saveMarketForm(channel, "admin", {date: els.adminMarketplaceDateInput.value,
+        store: els.adminMarketplaceStoreInput.value, components}, null, event.currentTarget, closeAdminMarketplaceInputModal);
     }
 
     function populateTiktokFilter() {
-      const currentValue = els.tiktokStoreSelect.value || "all";
-      const names = [...new Set(tiktokSourceRows().map(row => row.store || row.type))]
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      els.tiktokStoreSelect.innerHTML = `<option value="all">Semua Toko</option>` +
-        names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
-      els.tiktokStoreSelect.value = names.includes(currentValue) ? currentValue : "all";
+      populateMarketStores("tiktok");
     }
 
     function updateTiktokInputs(start, end) {
@@ -4469,20 +4519,7 @@ const SHEETS = {
       const defaultDate = start && end && today >= startOfDay(start) && today <= startOfDay(end) ? today : start;
       els.tiktokBudgetDateInput.value = defaultDate ? dateKey(defaultDate) : "";
 
-      const tiktokMarketplaceRows = tiktokSourceRows();
-      const advertisers = [...new Set(tiktokMarketplaceRows.map(row => row.advertiser))]
-        .filter(name => name && name !== "Tanpa advertiser")
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      els.tiktokBudgetAdvertiserInput.innerHTML = advertisers.map(name =>
-        `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
-      ).join("");
-
-      const stores = [...new Set(tiktokMarketplaceRows.map(row => row.store || row.type))]
-        .filter(Boolean)
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      els.tiktokBudgetStoreInput.innerHTML = stores.map(name =>
-        `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`
-      ).join("");
+      marketBudgetOptions("tiktok");
       if (els.tiktokStoreSelect.value !== "all") els.tiktokBudgetStoreInput.value = els.tiktokStoreSelect.value;
     }
 
@@ -4491,7 +4528,7 @@ const SHEETS = {
       populateTiktokBudgetInputOptions();
       if (item) {
         els.tiktokBudgetDateInput.value = item.date;
-        els.tiktokBudgetAdvertiserInput.value = item.advertiser;
+        selectSavedStaff(els.tiktokBudgetAdvertiserInput, item.advertiser);
         els.tiktokBudgetStoreInput.value = item.store;
         els.tiktokBudgetInput.value = item.budget || "";
         els.tiktokDashboardRevenueInput.value = item.dashboardRevenue || "";
@@ -4512,9 +4549,8 @@ const SHEETS = {
       els.tiktokBudgetInputModal.classList.add("hidden");
     }
 
-    function handleTiktokBudgetSubmit(event) {
+    async function handleTiktokBudgetSubmit(event) {
       event.preventDefault();
-      const isEdit = Boolean(editingTiktokBudgetId);
       const payload = {
         id: editingTiktokBudgetId || `tiktok-budget-${Date.now()}`,
         date: els.tiktokBudgetDateInput.value,
@@ -4527,51 +4563,13 @@ const SHEETS = {
         source: "local",
         editable: true
       };
-      const idx = tiktokBudgetInputs.findIndex(item => item.id === payload.id);
-      if (idx >= 0) tiktokBudgetInputs[idx] = payload;
-      else tiktokBudgetInputs.push(payload);
-      saveTiktokBudgetInputs();
-      syncTiktokBudgetInput(payload, isEdit ? "update" : "create");
-      closeTiktokBudgetInputModal();
-      renderTiktokReport();
-    }
-
-    function syncTiktokBudgetInput(payload, action = "create") {
-      if (!TIKTOK_BUDGET_WRITE_ENDPOINT) return;
-      fetch(TIKTOK_BUDGET_WRITE_ENDPOINT, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          id: payload.id,
-          action,
-          tanggal: payload.date,
-          namaAdvertiser: payload.advertiser,
-          tokoTiktokshop: payload.store,
-          budgetIklanTiktokshop: payload.budget,
-          omsetDashboardTiktokshop: payload.dashboardRevenue,
-          impresiTiktokshop: payload.impressions,
-          leadDashboardTiktokshop: payload.leadDashboard,
-          platform: "Tiktokshop"
-        })
-      }).catch(() => {});
-    }
-
-    function deleteTiktokBudgetInput(id) {
-      if (!TIKTOK_BUDGET_WRITE_ENDPOINT || !id) return;
-      fetch(TIKTOK_BUDGET_WRITE_ENDPOINT, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "delete", id })
-      }).catch(() => {});
+      await saveMarketForm("tiktok", "budget", payload, editingTiktokBudgetId, event.currentTarget, closeTiktokBudgetInputModal);
     }
 
     function renderTiktokBudgetInputs() {
       const [start, end] = getTiktokRange();
       if (!start || !end) return;
-      const rows = tiktokBudgetRowsInRange(start, end)
-        .sort((a, b) => parseDateValue(b.date) - parseDateValue(a.date));
+      const rows = marketData.tiktok?.entries.filter(row => row.kind === "budget") || [];
       const totals = rows.reduce((acc, row) => {
         acc.budget += row.budget || 0;
         acc.dashboardRevenue += row.dashboardRevenue || 0;
@@ -4618,215 +4616,30 @@ const SHEETS = {
       `);
     }
 
-    function useLatestTiktokMonthIfCurrentIsEmpty() {
-      const [start, end] = getTiktokRange();
-      const source = tiktokSourceRows();
-      if (tiktokRowsInRange(start, end).length || !source.length) return false;
-      const latest = source.reduce((max, row) => row.date > max ? row.date : max, source[0].date);
-      updateTiktokInputs(new Date(latest.getFullYear(), latest.getMonth(), 1), new Date(latest.getFullYear(), latest.getMonth() + 1, 0));
-      els.tiktokQuickFilters.querySelectorAll("button").forEach(item => item.classList.remove("active"));
-      return true;
-    }
-
-    function buildTiktokDailyRows(rows, start, end) {
-      const byDate = new Map();
-      rows.forEach(row => {
-        const key = dateKey(row.date);
-        const item = byDate.get(key) || {
-          date: row.date, budget: 0, dashgoRevenue: 0, dashboardRevenue: 0,
-          impressions: 0, leadDashboard: 0, admin: 0, returnRevenue: 0, returnCost: 0
-        };
-        item.dashgoRevenue += row.revenue || 0;
-        if (isReturnStatus(row.status)) {
-          item.returnRevenue += row.revenue || 0;
-          item.returnCost += row.returnCost || 0;
-        }
-        byDate.set(key, item);
-      });
-      tiktokBudgetRowsInRange(start, end).forEach(row => {
-        const date = parseDateValue(row.date);
-        if (!date) return;
-        const key = dateKey(date);
-        const item = byDate.get(key) || {
-          date, budget: 0, dashgoRevenue: 0, dashboardRevenue: 0,
-          impressions: 0, leadDashboard: 0, admin: 0, returnRevenue: 0, returnCost: 0
-        };
-        item.budget += row.budget || 0;
-        item.dashboardRevenue += row.dashboardRevenue || 0;
-        item.impressions += row.impressions || 0;
-        item.leadDashboard += row.leadDashboard || 0;
-        byDate.set(key, item);
-      });
-      const adminByDate = adminAmountByDate(adminTiktokSummaryRows, start, end, els.tiktokStoreSelect.value, "totalBiayaAdmin");
-      adminByDate.forEach((amount, key) => {
-        const date = parseDateValue(key);
-        if (!date) return;
-        const item = byDate.get(key) || {
-          date, budget: 0, dashgoRevenue: 0, dashboardRevenue: 0,
-          impressions: 0, leadDashboard: 0, admin: 0, returnRevenue: 0, returnCost: 0
-        };
-        item.admin += amount;
-        byDate.set(key, item);
-      });
-      return dateRangeSeries(start, end).map(date => byDate.get(dateKey(date)) || {
-        date, budget: 0, dashgoRevenue: 0, dashboardRevenue: 0,
-        impressions: 0, leadDashboard: 0, admin: 0, returnRevenue: 0, returnCost: 0
-      });
-    }
-
     // Banner "Cek Margin (CAC + HPP)" di halaman Performa Tiktokshop & Shopee: HPP
     // dianggap tetap 47%, dijumlah sama CAC berjalan buat kasih notifikasi cepat.
     const MARKETPLACE_HPP_PERCENT = 47;
 
     function marginAlertInfo(total) {
-      if (total >= 100) return { className: "keterangan-danger", icon: "🚨", title: "Boncos Cuy!", advice: "turunkan budget dan naikin omset sekarang" };
-      if (total >= 90) return { className: "keterangan-caution", icon: "⚠️", title: "Tipis Banget!", advice: "tahan budget atau kejar omset tambahan" };
-      return { className: "keterangan-safe", icon: "✅", title: "Aman Bisa Digas!", advice: "masih ada ruang buat naikin budget" };
+      if (total > 100) return { className: "keterangan-danger", icon: "!", title: "Biaya melebihi omset", advice: "kurangi biaya atau evaluasi harga jual sebelum menambah budget" };
+      if (total === 100) return { className: "keterangan-caution", icon: "=", title: "Titik impas", advice: "seluruh omset terserap oleh iklan, admin, dan HPP" };
+      return { className: "keterangan-safe", icon: "✓", title: "Aman, bisa digas", advice: "masih ada sisa omset setelah iklan, admin, dan HPP" };
     }
 
-    function renderMarginAlert(prefix, cac) {
+    function renderMarginAlert(prefix, cac, available) {
       const total = cac + MARKETPLACE_HPP_PERCENT;
-      const info = marginAlertInfo(total);
+      const info = available ? marginAlertInfo(total) : { className: "keterangan-caution", icon: "—", title: "Margin belum tersedia" };
       els[`${prefix}Hpp`].textContent = percent(MARKETPLACE_HPP_PERCENT);
-      els[`${prefix}CacHppTotal`].textContent = percent(total);
+      els[`${prefix}CacHppTotal`].textContent = available ? percent(total) : "—";
       els[`${prefix}MarginAlert`].className = `margin-alert ${info.className}`;
       els[`${prefix}MarginAlertIcon`].textContent = info.icon;
       els[`${prefix}MarginAlertTitle`].textContent = info.title;
-      els[`${prefix}MarginAlertSubtext`].textContent =
+      els[`${prefix}MarginAlertSubtext`].textContent = !available ? "Perhitungan memerlukan omset Eridigma pada cakupan ini." :
         `CAC ${percent(cac)} + HPP ${percent(MARKETPLACE_HPP_PERCENT)} = ${percent(total)} — ${info.advice}`;
     }
 
     function renderTiktokReport() {
-      const [start, end] = getTiktokRange();
-      if (!start || !end) return;
-      const rows = tiktokRowsInRange(start, end);
-      const gross = sumRows(rows);
-      const dailyRows = buildTiktokDailyRows(rows, start, end);
-      const tiktokBudgetTotals = dailyRows.reduce((acc, row) => {
-        acc.budget += row.budget || 0;
-        acc.admin += row.admin || 0;
-        return acc;
-      }, { budget: 0, admin: 0 });
-      const totalBudgetAdmin = tiktokBudgetTotals.budget + tiktokBudgetTotals.admin;
-      const returnRows = rows.filter(row => isReturnStatus(row.status));
-      const returnRevenue = sumRows(returnRows);
-      const returnRate = percentRatio(returnRevenue, gross);
-      const returnCost = returnRows.reduce((total, row) => total + (row.returnCost || 0), 0);
-      const nett = gross - returnRevenue - returnCost;
-      const projection = projectionFrom(rows, start, end).value;
-      const [prevStart, prevEnd] = previousRange(start, end);
-      const previousProjection = projectionFrom(tiktokRowsInRange(prevStart, prevEnd), prevStart, prevEnd).value;
-      const cac = percentRatio(totalBudgetAdmin, gross);
-      const roasValue = totalBudgetAdmin > 0 ? gross / totalBudgetAdmin : 0;
-
-      els.tiktokGross.textContent = currency(gross);
-      els.tiktokBudgetAdmin.textContent = currency(totalBudgetAdmin);
-      els.tiktokCac.textContent = percent(cac);
-      els.tiktokRoas.textContent = roas(roasValue);
-      renderMarginAlert("tiktok", cac);
-      setProjectionMetric(els.tiktokProjection, projection, previousProjection);
-      els.tiktokReturn.textContent = `${currency(returnRevenue)} (${percent(returnRate)})`;
-      els.tiktokReturnCost.textContent = currency(returnCost);
-      els.tiktokNett.textContent = currency(nett);
-      els.tiktokStatus.textContent = `${rows.length.toLocaleString("id-ID")} baris Tiktokshop terbaca`;
-
-      renderMarketplaceStatusTable(rows, els.tiktokStatusBody);
-      renderTiktokDailyReport(dailyRows);
-      renderTiktokBudgetInputs();
-      if (typeof renderTiktokPamTable === 'function') {
-        renderTiktokPamTable();
-      }
-      if (typeof updateChannelTargetBanner === 'function') {
-        updateChannelTargetBanner('tiktok', loadMonthlyTargetByMonth(), gross);
-      }
-      if (typeof renderBudgetingProposalTable === 'function') {
-        renderBudgetingProposalTable('tiktok', '#tiktokProposalTableBody');
-      }
-    }
-
-    function renderTiktokDailyReport(rows) {
-      const totals = rows.reduce((acc, row) => {
-        acc.budget += row.budget;
-        acc.dashgoRevenue += row.dashgoRevenue;
-        acc.dashboardRevenue += row.dashboardRevenue;
-        acc.impressions += row.impressions;
-        acc.leadDashboard += row.leadDashboard;
-        acc.admin += row.admin;
-        return acc;
-      }, { budget: 0, dashgoRevenue: 0, dashboardRevenue: 0, impressions: 0, leadDashboard: 0, admin: 0 });
-      const qcRate = 17;
-      const totalBudgetAdmin = totals.budget + totals.admin;
-      const totalCacDashgo = percentRatio(totals.budget, totals.dashgoRevenue);
-      const totalRoasDashgo = totals.budget > 0 ? totals.dashgoRevenue / totals.budget : 0;
-      const totalCacDashboard = percentRatio(totals.budget, totals.dashboardRevenue);
-      const totalRoasDashboard = totals.budget > 0 ? totals.dashboardRevenue / totals.budget : 0;
-      const totalCostPerLead = totals.leadDashboard > 0 ? totals.budget / totals.leadDashboard : 0;
-      const totalCacAfterAdmin = percentRatio(totalBudgetAdmin, totals.dashgoRevenue);
-      const totalRoasAfterAdmin = totalBudgetAdmin > 0 ? totals.dashgoRevenue / totalBudgetAdmin : 0;
-      const totalRow = `
-        <tr class="total-row">
-          ${reportCell("TOTAL")}
-          ${reportCell(currency(totals.budget))}
-          ${reportCell(currency(totals.dashgoRevenue))}
-          ${reportCell(percent(totalCacDashgo))}
-          ${reportCell(roas(totalRoasDashgo))}
-          ${reportCell(currency(totals.dashboardRevenue))}
-          ${reportCell(percent(totalCacDashboard))}
-          ${reportCell(roas(totalRoasDashboard))}
-          ${reportCell(totals.impressions.toLocaleString("id-ID"))}
-          ${reportCell(totals.leadDashboard.toLocaleString("id-ID"))}
-          ${reportCell(currency(totalCostPerLead))}
-          ${reportCell(percent(qcRate))}
-          ${reportCell(percent(totalCacDashgo + qcRate))}
-          ${reportCell(roas(totalRoasDashgo + qcRate / 100))}
-          ${reportCell(currency(totals.admin))}
-          ${reportCell(currency(totalBudgetAdmin))}
-          ${reportCell(percent(totalCacAfterAdmin))}
-          ${reportCell(roas(totalRoasAfterAdmin))}
-          ${reportCell("-")}
-        </tr>
-      `;
-      let previousRevenue = 0;
-      const bodyRows = rows.map(row => {
-        const budget = row.budget || 0;
-        const admin = row.admin || 0;
-        const totalBudget = budget + admin;
-        const cacDashgo = percentRatio(budget, row.dashgoRevenue);
-        const roasDashgo = budget > 0 ? row.dashgoRevenue / budget : 0;
-        const cacDashboard = percentRatio(budget, row.dashboardRevenue);
-        const roasDashboard = budget > 0 ? row.dashboardRevenue / budget : 0;
-        const costPerLead = row.leadDashboard > 0 ? budget / row.leadDashboard : 0;
-        const cacAfterAdmin = percentRatio(totalBudget, row.dashgoRevenue);
-        const roasAfterAdmin = totalBudget > 0 ? row.dashgoRevenue / totalBudget : 0;
-        const growth = previousRevenue > 0 ? ((row.dashgoRevenue - previousRevenue) / previousRevenue) * 100 : null;
-        const growthText = growth === null ? "—" : `${growth >= 0 ? "&uarr;" : "&darr;"} ${percent(growth)}`;
-        const growthClass = growth === null ? "" : (growth >= 0 ? "positive-cell" : "negative-cell");
-        previousRevenue = row.dashgoRevenue;
-        return `
-          <tr>
-            ${reportCell(longIndonesianDate(row.date), isHolidayDate(row.date) ? "holiday-cell" : "")}
-            ${reportCell(currency(budget))}
-            ${reportCell(currency(row.dashgoRevenue))}
-            ${reportCell(percent(cacDashgo))}
-            ${reportCell(roas(roasDashgo))}
-            ${reportCell(currency(row.dashboardRevenue))}
-            ${reportCell(percent(cacDashboard))}
-            ${reportCell(roas(roasDashboard))}
-            ${reportCell(row.impressions.toLocaleString("id-ID"))}
-            ${reportCell(row.leadDashboard.toLocaleString("id-ID"))}
-            ${reportCell(currency(costPerLead))}
-            ${reportCell(percent(qcRate))}
-            ${reportCell(percent(cacDashgo + qcRate))}
-            ${reportCell(roas(roasDashgo + qcRate / 100))}
-            ${reportCell(currency(admin))}
-            ${reportCell(currency(totalBudget))}
-            ${reportCell(percent(cacAfterAdmin))}
-            ${reportCell(roas(roasAfterAdmin))}
-            ${reportCell(growthText, growthClass)}
-          </tr>
-        `;
-      }).join("");
-      els.tiktokDailyReportBody.innerHTML = totalRow + bodyRows;
+      return renderMarketReport("tiktok");
     }
 
     function render() {
@@ -4859,6 +4672,7 @@ const SHEETS = {
       const ratios = Object.fromEntries(Object.entries(buckets).map(([key, value]) => [key, gross > 0 ? value / gross * 100 : 0]));
 
       els.grossOmset.textContent = currency(gross);
+      els.netOmset.textContent = currency(gross - returnRevenue);
       els.grossMeta.textContent = `${current.length.toLocaleString("id-ID")} transaksi valid`;
       els.growthOmset.textContent = growth === null ? "—" : percent(growth);
       els.growthOmset.className = growth === null ? "" : (growth >= 0 ? "delta-up" : "delta-down");
@@ -4884,6 +4698,7 @@ const SHEETS = {
       renderStatusRatios(current, gross);
       renderRanks(current);
       renderStatusInsights(current);
+      renderEridigmaDashboard(start, end);
     }
 
     function renderStatusInsights(rows) {
@@ -4913,20 +4728,6 @@ const SHEETS = {
         `;
       }).join("") : `<div class="ratio-amount">Belum ada data status pada periode ini.</div>`;
 
-      const totalOrder = countUniqueOrders(rows);
-      const returnOrder = countUniqueOrders(rows.filter(row => isReturnStatus(row.status)));
-      els.statusSummary.innerHTML = `
-        <div class="ratio-item">
-          <div class="ratio-top"><strong>Total Order</strong><span>${totalOrder.toLocaleString("id-ID")}</span></div>
-          <div class="bar"><i class="bar-process" style="width:100%"></i></div>
-          <div class="ratio-amount">Order unik dalam periode filter</div>
-        </div>
-        <div class="ratio-item">
-          <div class="ratio-top"><strong>Order Return</strong><span>${returnOrder.toLocaleString("id-ID")}</span></div>
-          <div class="bar"><i class="bar-return" style="width:${totalOrder ? Math.min(100, returnOrder / totalOrder * 100) : 0}%"></i></div>
-          <div class="ratio-amount">${percent(totalOrder ? returnOrder / totalOrder * 100 : 0)} dari total order</div>
-        </div>
-      `;
     }
 
     function aggregateStatus(rows) {
@@ -4989,6 +4790,102 @@ const SHEETS = {
           `;
         }).join("")}
       `;
+    }
+
+    function renderApiStatusInsightCard(target, data = {}) {
+      const empty = { total: 0, ranked: [] };
+      target.innerHTML = `
+        ${renderInsightGroup("Return tertinggi", data.return || empty, "bar-return")}
+        ${renderInsightGroup("Success tertinggi", data.success || empty, "bar-success")}
+      `;
+    }
+
+    function renderApiRankList(target, items) {
+      if (!items.length) {
+        target.innerHTML = `<div class="rank-item"><div class="rank-number">-</div><div class="rank-main"><strong>Belum ada data</strong><span>Sesuaikan filter periode</span></div><div class="rank-value"><strong>${currency(0)}</strong><span>0 order</span></div></div>`;
+        return;
+      }
+
+      const totalRevenue = items.reduce((total, item) => total + Number(item.revenue || 0), 0);
+      target.innerHTML = items.map((item, index) => `
+        <div class="rank-item ${index === 0 ? "winner" : ""}" title="${escapeHtml(item.name)}">
+          <div class="rank-number">${index === 0 ? "🏆 1" : index + 1}</div>
+          <div class="rank-main">
+            <strong>${escapeHtml(item.name)}</strong>
+            <span>${Number(item.orders || 0).toLocaleString("id-ID")} order</span>
+          </div>
+          <div class="rank-value">
+            <strong>${currency(Number(item.revenue || 0))}</strong>
+            <span>${percent(totalRevenue > 0 ? Number(item.revenue || 0) / totalRevenue * 100 : 0)}</span>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderApiProductRanks(target, items) {
+      apiProductRankings = items;
+      if (!items.length) {
+        renderApiRankList(target, items);
+        return;
+      }
+
+      const totalRevenue = items.reduce((total, item) => total + Number(item.revenue || 0), 0);
+      target.innerHTML = items.map((item, index) => `
+          <button class="rank-item rank-product-trigger ${index === 0 ? "winner" : ""}" type="button" data-product-family="${escapeHtml(item.name)}" aria-haspopup="dialog" title="Lihat rincian omset ${escapeHtml(item.name)}">
+            <div class="rank-number">${index === 0 ? "🏆 1" : index + 1}</div>
+            <div class="rank-main">
+              <strong>${escapeHtml(item.name)}</strong>
+              <span>${Number(item.quantity || 0).toLocaleString("id-ID")} qty · ${Number(item.orders || 0).toLocaleString("id-ID")} order · klik untuk rincian</span>
+            </div>
+            <div class="rank-value">
+              <strong>${currency(Number(item.revenue || 0))}</strong>
+              <span>${percent(totalRevenue > 0 ? Number(item.revenue || 0) / totalRevenue * 100 : 0)}</span>
+            </div>
+          </button>
+        `).join("");
+    }
+
+    function setupProductRankModal() {
+      els.topProducts.addEventListener("click", event => {
+        const trigger = event.target.closest("[data-product-family]");
+        if (!trigger) return;
+
+        const product = apiProductRankings.find(item => item.name === trigger.dataset.productFamily);
+        if (!product) return;
+
+        productRankModalTrigger = trigger;
+        els.productRankModalTitle.textContent = `Rincian ${product.name}`;
+        const variants = Array.isArray(product.variants) ? product.variants : [];
+        els.productRankModalNote.textContent = `${variants.length} nama produk dari API · diurutkan berdasarkan omset Success`;
+        els.productRankModalBody.innerHTML = variants.length ? variants.map((variant, index) => `
+          <div class="rank-item ${index === 0 ? "winner" : ""}">
+            <div class="rank-number">${index === 0 ? "🏆 1" : index + 1}</div>
+            <div class="rank-main">
+              <strong>${escapeHtml(variant.name)}</strong>
+              <span>${Number(variant.quantity || 0).toLocaleString("id-ID")} qty · ${Number(variant.orders || 0).toLocaleString("id-ID")} order</span>
+            </div>
+            <div class="rank-value"><strong>${currency(Number(variant.revenue || 0))}</strong></div>
+          </div>
+        `).join("") : `<div class="rank-item"><div class="rank-number">-</div><div class="rank-main"><strong>Rincian belum tersedia</strong><span>Detail produk belum diterima dari API</span></div><div class="rank-value"><strong>${currency(0)}</strong></div></div>`;
+
+        els.productRankModal.classList.remove("hidden");
+        els.closeProductRankModal.focus();
+      });
+
+      const closeModal = () => {
+        els.productRankModal.classList.add("hidden");
+        productRankModalTrigger?.focus();
+      };
+
+      els.closeProductRankModal.addEventListener("click", closeModal);
+      els.productRankModal.addEventListener("click", event => {
+        if (event.target === els.productRankModal) closeModal();
+      });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !els.productRankModal.classList.contains("hidden")) {
+          closeModal();
+        }
+      });
     }
 
     function renderRankList(target, items, metaType) {
@@ -5143,63 +5040,129 @@ const SHEETS = {
     }
 
     function renderAdvertiserReport() {
+      renderBudgetingProposalTable('advertiser', '#advertiserProposalTableBody');
+      return loadAdvertiserDashboard();
+    }
+
+    async function loadAdvertiserDashboard() {
       const [start, end] = getAdvertiserRange();
       if (!start || !end) return;
-      const [prevStart, prevEnd] = previousRange(start, end);
 
-      // Only Meta = type NEW CUSTOMER; CRM = type REPEAT CUSTOMER; After CRM = keduanya
-      const metaRows = advertiserMetaRowsInRange(start, end);
-      const crmRows = advertiserCrmRowsInRange(start, end);
-      const afterRows = metaRows.concat(crmRows);
-      const prevMetaRows = advertiserMetaRowsInRange(prevStart, prevEnd);
-      const prevAfterRows = prevMetaRows.concat(advertiserCrmRowsInRange(prevStart, prevEnd));
+      const requestId = ++advertiserDashboardRequest;
+      const query = new URLSearchParams({ from: dateKey(start), to: dateKey(end) });
+      if (els.advertiserSelect.value && els.advertiserSelect.value !== "all") query.set("adv", els.advertiserSelect.value);
+      if (els.advProductSelect.value && els.advProductSelect.value !== "all") query.set("product_name", els.advProductSelect.value);
 
-      const budget = advertiserBudgetRowsInRange(start, end).reduce((total, row) => total + (row.budget || 0), 0);
-      const meta = advertiserSummary(metaRows);
-      const after = advertiserSummary(afterRows);
-      const crmGross = sumRows(crmRows);
-      const projectionMeta = advertiserProjection(metaRows, start, end);
-      const previousProjectionMeta = advertiserProjection(prevMetaRows, prevStart, prevEnd);
-      const projectionAfter = advertiserProjection(afterRows, start, end);
-      const previousProjectionAfter = advertiserProjection(prevAfterRows, prevStart, prevEnd);
+      try {
+        const response = await fetch(`${ADVERTISER_DASHBOARD_URL}?${query}`, {
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { "Accept": "application/json" }
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.message || `API ADV merespons ${response.status}`);
+        if (requestId !== advertiserDashboardRequest) return;
 
-      // Kelompok Only Meta
-      els.advGross.textContent = currency(meta.gross);
-      els.advBudget.textContent = currency(budget);
-      els.advCac.textContent = percent(percentRatio(budget, meta.gross));
-      setProjectionMetric(els.advProjection, projectionMeta, previousProjectionMeta);
-      els.advReturn.textContent = `${currency(meta.returnRevenue)} (${percent(meta.returnRate)})`;
-      els.advReturnCost.textContent = currency(meta.returnCost);
-      els.advNett.textContent = currency(meta.nett);
+        const previousAdvertiser = els.advertiserSelect.value || "all";
+        const previousProduct = els.advProductSelect.value || "all";
+        advertiserApiOptions = {
+          advertisers: Array.isArray(payload.data?.advertisers) ? payload.data.advertisers : [],
+          products: Array.isArray(payload.data?.products) ? payload.data.products : []
+        };
+        advertiserApiLoaded = true;
+        populateAdvertiserFilter();
+        if (previousAdvertiser !== els.advertiserSelect.value || previousProduct !== els.advProductSelect.value) {
+          return loadAdvertiserDashboard();
+        }
 
-      // Kelompok After CRM
-      els.advGrossCrm.textContent = currency(crmGross);
-      els.advGrossAfter.textContent = currency(after.gross);
-      els.advCacAfter.textContent = percent(percentRatio(budget, after.gross));
-      setProjectionMetric(els.advProjectionAfter, projectionAfter, previousProjectionAfter);
-      els.advReturnAfter.textContent = `${currency(after.returnRevenue)} (${percent(after.returnRate)})`;
-      els.advReturnCostAfter.textContent = currency(after.returnCost);
-      els.advNettAfter.textContent = currency(after.nett);
-
-      els.advChartPeriod.textContent = `${start.toLocaleDateString("id-ID")} - ${end.toLocaleDateString("id-ID")}`;
-      els.advertiserStatus.textContent = `${metaRows.length.toLocaleString("id-ID")} baris Only Meta + ${crmRows.length.toLocaleString("id-ID")} baris CRM terbaca`;
-
-      const dailyRows = buildAdvertiserDailyRows(metaRows, start, end);
-      drawAdvertiserChart(dailyRows);
-      renderDailyReport(dailyRows);
-      renderAdvertiserTransactions(afterRows);
-      renderAdvertiserBudgetingInputs();
-      if (typeof updateChannelTargetBanner === 'function') {
-        updateChannelTargetBanner('advertiser', loadMonthlyTargetByMonth(), meta.gross);
-      }
-      updateAdvertiserAfterCrmTargetBanner(loadMonthlyTargetByMonth(), after.gross);
-      if (typeof renderBudgetingProposalTable === 'function') {
-        renderBudgetingProposalTable('advertiser', '#advertiserProposalTableBody');
+        renderApiAdvertiserDashboard(payload.data || {}, payload.meta || {});
+      } catch (error) {
+        if (requestId !== advertiserDashboardRequest) return;
+        console.error("Gagal memuat dashboard ADV dari API:", error);
+        els.advertiserStatus.textContent = `Data API ADV gagal dimuat: ${error.message}`;
       }
     }
 
-    function drawAdvertiserChart(rows) {
+    function renderApiAdvertiserDashboard(data, meta) {
+      const summary = data.summary || {};
+      const money = (value) => currency(Number(value || 0));
+      const percentValue = (value) => percent(Number(value || 0));
+
+      els.advGross.textContent = money(summary.gross_only_meta);
+      els.advBudget.textContent = money(summary.budget_meta);
+      els.advCac.textContent = percentValue(summary.cac_only_meta);
+      els.advProjection.textContent = money(summary.projection_only_meta);
+      els.advReturn.textContent = `${money(summary.return_only_meta)} (${percentValue(summary.return_rate_only_meta)})`;
+      els.advReturnCost.textContent = money(summary.return_cost_only_meta);
+      els.advNett.textContent = money(summary.nett_only_meta);
+      els.advGrossCrm.textContent = money(summary.gross_crm);
+      els.advGrossAfter.textContent = money(summary.gross_after_crm);
+      els.advCacAfter.textContent = percentValue(summary.cac_after_crm);
+      els.advProjectionAfter.textContent = money(summary.projection_after_crm);
+      els.advReturnAfter.textContent = `${money(summary.return_after_crm)} (${percentValue(summary.return_rate_after_crm)})`;
+      els.advReturnCostAfter.textContent = money(summary.return_cost_after_crm);
+      els.advNettAfter.textContent = money(summary.nett_after_crm);
+
+      const onlyMetaDifference = document.getElementById("advProjectionTargetDiff");
+      const afterCrmDifference = document.getElementById("advProjectionAfterTargetDiff");
+      if (onlyMetaDifference) onlyMetaDifference.textContent = `Selisih target ${percentValue(summary.projection_target_difference_only_meta)}`;
+      if (afterCrmDifference) afterCrmDifference.textContent = `Selisih target ${percentValue(summary.projection_target_difference_after_crm)}`;
+
+      showChannelShare("adv", summary.adv_share);
+      const targetMeta = Number(summary.target_meta || 0);
+      const targetAfterCrm = Number(summary.target_after_crm || 0);
+      const actualMeta = Number(summary.gross_only_meta || 0);
+      const actualAfterCrm = Number(summary.gross_after_crm || 0);
+      const setTargetProgress = (targetId, actualId, fillId, percentId, target, actual) => {
+        const targetElement = document.getElementById(targetId);
+        const actualElement = document.getElementById(actualId);
+        const fillElement = document.getElementById(fillId);
+        const percentElement = document.getElementById(percentId);
+        const achieved = target > 0 ? Math.round(actual / target * 100) : 0;
+        if (targetElement) targetElement.textContent = money(target);
+        if (actualElement) actualElement.textContent = money(actual);
+        if (fillElement) fillElement.style.width = `${Math.min(100, Math.max(0, achieved))}%`;
+        if (percentElement) percentElement.textContent = `${achieved}%`;
+      };
+      setTargetProgress("advertiserTargetDisplay", "advertiserActualDisplay", "advertiserProgressFill", "advertiserProgressPercent", targetMeta, actualMeta);
+      setTargetProgress("advertiserTargetDisplay", "advertiserActualAfterDisplay", "advertiserProgressAfterFill", "advertiserProgressAfterPercent", targetAfterCrm, actualAfterCrm);
+
+      const dailyRows = (data.daily_trend || []).map(row => ({
+        date: parseDateValue(row.date),
+        revenue: Number(row.meta_omset || 0),
+        crmRevenue: Number(row.crm_omset || 0),
+        budget: Number(row.budget || 0),
+        impressions: Number(row.impressions || 0),
+        leadDashboard: Number(row.lead_dashboard || 0),
+        leadCs: row.lead_cs,
+        closing: Number(row.closing),
+        quantity: Number(row.quantity)
+      }));
+      drawAdvertiserChart(dailyRows, targetMeta);
+      renderDailyReport(dailyRows);
+
+      const transactionRows = (data.transactions || []).map(row => ({
+        id: row.id,
+        date: parseDateValue(row.date),
+        customerName: row.customer_name,
+        customerPhone: row.customer_phone,
+        type: row.type,
+        product: row.product,
+        quantity: Number(row.quantity || 0),
+        revenue: Number(row.omset || 0),
+        status: row.status
+      }));
+      renderAdvertiserTransactions(transactionRows);
+
+      advertiserApiBudgetRows = Array.isArray(data.budgets) ? data.budgets : [];
+      renderAdvertiserBudgetingInputs();
+      els.advChartPeriod.textContent = `${meta.period?.from || ""} – ${meta.period?.to || ""}`;
+      els.advertiserStatus.textContent = `${transactionRows.length.toLocaleString("id-ID")} transaksi API ditampilkan${transactionRows.length >= Number(meta.transaction_limit || 0) ? ` (maks. ${meta.transaction_limit})` : ""}`;
+    }
+
+    function drawAdvertiserChart(rows, targetRevenue = null) {
       const canvas = document.getElementById("advertiserChart");
+      if (targetRevenue !== null) canvas.dataset.targetRevenue = targetRevenue;
       const rect = canvas.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.floor(rect.width * dpr);
@@ -5217,7 +5180,8 @@ const SHEETS = {
       const [startRange] = getAdvertiserRange();
       const daysInMonth = startRange ? new Date(startRange.getFullYear(), startRange.getMonth() + 1, 0).getDate() : new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
       const monthlyTarget = loadMonthlyTargetByMonth();
-      const target = (monthlyTarget * 0.20) / daysInMonth; // 20% Pareto Share Soscom (Meta) harian
+      const targetBase = targetRevenue === null ? monthlyTarget * 0.20 : targetRevenue;
+      const target = targetBase / daysInMonth;
       // Dua garis: Only Meta (row.revenue) dan After CRM (row.revenue + row.crmRevenue)
       const afterRevenueOf = row => (row.revenue || 0) + (row.crmRevenue || 0);
       const max = Math.max(1, target, ...rows.map(row => row.revenue), ...rows.map(afterRevenueOf));
@@ -5344,9 +5308,17 @@ const SHEETS = {
       return `<td class="${className}">${value}</td>`;
     }
 
-    // Asumsi biaya untuk hitung PAM: 45,5% dari omset Only Meta, 47% dari omset After CRM
-    const PAM_COST_RATE_ONLY_META = 0.455;
-    const PAM_COST_RATE_AFTER_CRM = 0.47;
+    const unavailablePam = '<span title="Biaya aktual untuk menghitung PAM belum tersedia">—</span>';
+
+    function orderStatusBadge(status) {
+      const colors = new Map([
+        ["success", "status-success"], ["on delivery", "status-delivery"], ["packing", "status-packing"],
+        ["on progress", "status-waiting"], ["waiting for payment", "status-waiting"],
+        ["return", "status-return"], ["cancelled", "status-cancelled"]
+      ]);
+      const label = String(status || "Tanpa status");
+      return '<span class="status-chip ' + (colors.get(label.toLowerCase()) || "status-cancelled") + '">' + escapeHtml(label) + '</span>';
+    }
 
     function calculateDailyReportRow(row, previousRevenue) {
       const budget = row.budget || 0;
@@ -5358,12 +5330,8 @@ const SHEETS = {
       const upsell = row.closing > 0 ? row.quantity / row.closing : 0;
       const costLeadDashboard = row.leadDashboard > 0 ? budget / row.leadDashboard : 0;
       const costLeadCs = row.leadCs > 0 ? budget / row.leadCs : 0;
-      const pamValue = row.revenue - (row.revenue * PAM_COST_RATE_ONLY_META) - budget;
-      const pamPct = percentRatio(pamValue, row.revenue);
-      const pamAfterValue = totalRevenue - (totalRevenue * PAM_COST_RATE_AFTER_CRM) - budget;
-      const pamAfterPct = percentRatio(pamAfterValue, totalRevenue);
       const growth = previousRevenue > 0 ? ((row.revenue - previousRevenue) / previousRevenue) * 100 : null;
-      return { budget, cac, crmRevenue, totalRevenue, cacAfterCrm, closingRate, upsell, costLeadDashboard, costLeadCs, pamValue, pamPct, pamAfterValue, pamAfterPct, growth };
+      return { budget, cac, crmRevenue, totalRevenue, cacAfterCrm, closingRate, upsell, costLeadDashboard, costLeadCs, growth };
     }
 
     function renderDailyReport(rows) {
@@ -5378,6 +5346,7 @@ const SHEETS = {
         acc.crmRevenue += row.crmRevenue || 0;
         return acc;
       }, { revenue: 0, budget: 0, impressions: 0, leadDashboard: 0, leadCs: 0, closing: 0, quantity: 0, crmRevenue: 0 });
+      const hasLeadInput = rows.some(row => row.leadCs != null);
       const totalCalc = calculateDailyReportRow(totals, 0);
       const totalRow = `
         <tr class="total-row">
@@ -5390,15 +5359,15 @@ const SHEETS = {
           ${reportCell(percent(totalCalc.cacAfterCrm))}
           ${reportCell(totals.impressions.toLocaleString("id-ID"))}
           ${reportCell(totals.leadDashboard.toLocaleString("id-ID"))}
-          ${reportCell(totals.leadCs.toLocaleString("id-ID"))}
+          ${reportCell(hasLeadInput ? totals.leadCs.toLocaleString("id-ID") : "—")}
           ${reportCell(totals.closing.toLocaleString("id-ID"))}
           ${reportCell(totals.quantity.toLocaleString("id-ID"))}
-          ${reportCell(percent(totalCalc.closingRate))}
+          ${reportCell(totals.leadCs > 0 ? percent(totalCalc.closingRate) : "—")}
           ${reportCell(totalCalc.upsell.toFixed(2))}
           ${reportCell(currency(totalCalc.costLeadDashboard))}
-          ${reportCell(currency(totalCalc.costLeadCs))}
-          ${reportCell(percent(totalCalc.pamPct), totalCalc.pamValue >= 0 ? "positive-cell" : "negative-cell")}
-          ${reportCell(percent(totalCalc.pamAfterPct), totalCalc.pamAfterValue >= 0 ? "positive-cell" : "negative-cell")}
+          ${reportCell(totals.leadCs > 0 ? currency(totalCalc.costLeadCs) : "—")}
+          ${reportCell(unavailablePam)}
+          ${reportCell(unavailablePam)}
           ${reportCell("-")}
         </tr>
       `;
@@ -5420,15 +5389,15 @@ const SHEETS = {
             ${reportCell(percent(calc.cacAfterCrm))}
             ${reportCell(row.impressions.toLocaleString("id-ID"))}
             ${reportCell(row.leadDashboard.toLocaleString("id-ID"))}
-            ${reportCell(row.leadCs.toLocaleString("id-ID"))}
+            ${reportCell(row.leadCs?.toLocaleString("id-ID") ?? "—")}
             ${reportCell(row.closing.toLocaleString("id-ID"))}
             ${reportCell(row.quantity.toLocaleString("id-ID"))}
-            ${reportCell(percent(calc.closingRate))}
+            ${reportCell(row.leadCs > 0 ? percent(calc.closingRate) : "—")}
             ${reportCell(calc.upsell.toFixed(2))}
             ${reportCell(currency(calc.costLeadDashboard))}
-            ${reportCell(currency(calc.costLeadCs))}
-            ${reportCell(percent(calc.pamPct), calc.pamValue >= 0 ? "positive-cell" : "negative-cell")}
-            ${reportCell(percent(calc.pamAfterPct), calc.pamAfterValue >= 0 ? "positive-cell" : "negative-cell")}
+            ${reportCell(row.leadCs > 0 ? currency(calc.costLeadCs) : "—")}
+            ${reportCell(unavailablePam)}
+            ${reportCell(unavailablePam)}
             ${reportCell(growthText, growthClass)}
           </tr>
         `;
@@ -5459,7 +5428,7 @@ const SHEETS = {
           ${reportCell(escapeHtml(row.product || "-"))}
           ${reportCell((row.quantity || 0).toLocaleString("id-ID"))}
           ${reportCell(currency(row.revenue))}
-          ${reportCell(escapeHtml(row.status || "-"))}
+          ${reportCell(orderStatusBadge(row.status))}
         </tr>
       `).join("");
       els.advTransactionBody.innerHTML = totalRow + bodyRows;
@@ -5492,7 +5461,7 @@ const SHEETS = {
     }
 
     function trackingStorageKey(row, suffix) {
-      return `tracking:${uniqueOrderKey(row)}:${suffix}`;
+      return `tracking:${escapeHtml(row.sourceId || uniqueOrderKey(row))}:${suffix}`;
     }
 
     function trackingMessage(row, status) {
@@ -5527,9 +5496,9 @@ const SHEETS = {
       statusSelect.value = statuses.includes(currentStatus) ? currentStatus : "all";
     }
 
-    function renderTrackingSection(prefix, rows) {
+    function renderTrackingSection(prefix, rows, ordersInPeriod = null) {
       const trackingRows = rows.filter(row => trackingStatusGroup(row.status));
-      const totalOrders = Math.max(1, countUniqueOrders(rows));
+      const totalOrders = Math.max(1, ordersInPeriod ?? countUniqueOrders(rows));
       const countByStatus = status => countUniqueOrders(trackingRows.filter(row => trackingStatusGroup(row.status) === status));
       const delivery = countByStatus("On Delivery");
       const packing = countByStatus("Packing");
@@ -5559,7 +5528,7 @@ const SHEETS = {
             ${reportCell(row.customerPhone ? `<a class="wa-link" href="${whatsappUrl(row, status)}" target="_blank" data-track-key="${trackingStorageKey(row, status)}">${escapeHtml(row.customerPhoneRaw || row.customerPhone)}</a>` : escapeHtml(row.customerPhoneRaw || "-"))}
             ${reportCell(currency(row.trackingCost || row.returnCost || 0))}
             ${reportCell(escapeHtml(row.expedition || "-"))}
-            ${reportCell(escapeHtml(row.status || "-"))}
+            ${reportCell(orderStatusBadge(row.status))}
             ${reportCell(`${trackingDayRange(row).toLocaleString("id-ID")} hari`)}
             ${reportCell(`
               <div class="follow-grid">
@@ -5574,44 +5543,142 @@ const SHEETS = {
       }).join("") || `<tr><td colspan="11">Belum ada data tracking pada filter ini.</td></tr>`;
     }
 
-    function renderCsReport() {
+    let csCrmRequest = 0;
+    let csCrmData = null;
+
+    async function csCrmApi(path, method = "GET", body) {
+      const response = await fetch("/api/v1/cs-crm/" + path, {
+        method, cache: "no-store",
+        headers: { Accept: "application/json", "Content-Type": "application/json",
+          "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]').content },
+        body: body ? JSON.stringify(body) : undefined
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(Object.values(error.errors || {}).flat()[0] || error.message || "Gagal memuat laporan.");
+      }
+      return response.json();
+    }
+
+    async function renderCsReport() {
+      if (activePage !== "cs") return;
+      const id = ++csCrmRequest;
       const [start, end] = getCsRange();
-      if (!start || !end) return;
-      const rows = csRowsInRange(start, end);
-      const grossRows = grossAdvertiserRows(rows);
-      const gross = sumRows(grossRows);
-      const leadCs = csReportRowsInRange(start, end).reduce((total, row) => total + (row.leadCs || 0), 0);
-      const closing = grossRows.reduce((total, row) => total + (row.closing || 0), 0);
-      const returnRows = grossRows.filter(row => isReturnStatus(row.status));
-      const returnRevenue = sumRows(returnRows);
-      const returnRate = percentRatio(returnRevenue, gross);
-      const returnCost = returnRows.reduce((total, row) => total + (row.returnCost || 0), 0);
-      const nett = gross - returnRevenue - returnCost;
-      const projection = projectionFrom(grossRows, start, end).value;
-      const [prevStart, prevEnd] = previousRange(start, end);
-      const previousProjection = projectionFrom(grossAdvertiserRows(csRowsInRange(prevStart, prevEnd)), prevStart, prevEnd).value;
-
-      els.csGross.textContent = currency(gross);
-      els.csLead.textContent = leadCs.toLocaleString("id-ID");
-      els.csClosing.textContent = `${closing.toLocaleString("id-ID")} (${percent(percentRatio(closing, leadCs))})`;
-      setProjectionMetric(els.csProjection, projection, previousProjection);
-      els.csReturn.textContent = `${currency(returnRevenue)} (${percent(returnRate)})`;
-      els.csReturnCost.textContent = currency(returnCost);
-      els.csNett.textContent = currency(nett);
-      els.csStatus.textContent = `${grossRows.length.toLocaleString("id-ID")} baris CS Soscom terbaca`;
-
-      const dailyRows = buildCsDailyRows(rows, start, end);
-      drawCsChart(dailyRows);
-      renderCsStatusTable(rows);
-      renderTrackingSection("cs", rows);
-      renderCsDailyReport(dailyRows);
-      renderCsReportInputs();
-      if (typeof updateChannelTargetBanner === 'function') {
-        updateChannelTargetBanner('cs', loadMonthlyTargetByMonth(), gross);
+      if (!start || !end || start > end) {
+        els.csStatus.textContent = "Periksa tanggal awal dan akhir.";
+        return;
       }
-      if (typeof renderBudgetingProposalTable === 'function') {
-        renderBudgetingProposalTable('cs', '#csProposalTableBody');
+      const query = new URLSearchParams({from: dateKey(start), to: dateKey(end)});
+      const staff = els.csSelect.value;
+      if (staff && staff !== "all") query.set("cs", staff);
+      els.csStatus.textContent = "Memuat laporan CS dan CRM…";
+      els.openCsReportInput.disabled = true;
+      try {
+        const data = await csCrmApi("dashboard?" + query);
+        if (id !== csCrmRequest || activePage !== "cs") return;
+        csCrmData = data;
+        els.csSelect.replaceChildren(new Option("Semua CS / CRM", "all"),
+          ...data.options.staff.map(name => new Option(name, name)));
+        els.csSelect.value = staff || "all";
+        renderTeamMetrics(data, start, end);
+        renderCsReportInputs();
+        renderBudgetingProposalTable("cs-crm", "#csProposalTableBody");
+        els.csStatus.textContent = "Data Eridigma · " + query.get("from") + " – " + query.get("to");
+        els.openCsReportInput.disabled = false;
+      } catch (error) {
+        if (id === csCrmRequest) els.csStatus.textContent = "Laporan gagal diperbarui. " + error.message;
       }
+    }
+
+    function renderTeamMetrics(data, start, end) {
+      const days = dateRangeSeries(start, end);
+      const series = new Map(days.map(date => [dateKey(date), {
+        date, revenue: 0, closing: 0, quantity: 0, leadCs: null, newRevenue: 0, crmRevenue: 0,
+        totalRevenue: 0, mainRevenue: 0, crossRevenue: 0, mainProducts: new Map(), crossProducts: new Map(),
+        orders: 0, budget: data.budget == null ? null : Number(data.budget[dateKey(date)] || 0)
+      }]));
+      const summary = {cs: {gross:0, returned:0, shipping:0, orders:0}, crm: {gross:0, returned:0, shipping:0, orders:0}};
+      const statuses = new Map();
+      let newRevenue = 0;
+      for (const row of data.daily) {
+        const team = summary[row.team], day = series.get(row.date);
+        const gross = Number(row.gross), orders = Number(row.orders);
+        team.gross += gross;
+        team.orders += orders;
+        team.shipping += Number(row.shipping);
+        if (row.status === "Return") team.returned += gross;
+        if (row.team === "cs") {
+          day.revenue += gross;
+          day.newRevenue += gross;
+          newRevenue += gross;
+          day.totalRevenue += gross;
+          day.closing += orders;
+        } else {
+          day.crmRevenue += gross;
+          day.totalRevenue += gross;
+          day.orders += orders;
+        }
+        const status = statuses.get(row.status) || {gross:0, orders:0};
+        status.gross += gross;
+        status.orders += orders;
+        statuses.set(row.status, status);
+      }
+      for (const row of data.products) {
+        const day = series.get(row.date);
+        if (row.team === "cs") {
+          day.quantity += Number(row.quantity);
+          continue;
+        }
+        const main = isMainProduct(row.product);
+        const products = main ? day.mainProducts : day.crossProducts;
+        products.set(row.product, Number(row.revenue));
+        if (main) day.mainRevenue += Number(row.revenue);
+        else day.crossRevenue += Number(row.revenue);
+      }
+      let leads = 0;
+      for (const report of data.reports) {
+        if (!/meta/i.test(report.platform) && report.platform.trim().toLowerCase() !== "soscom") continue;
+        series.get(report.date).leadCs += Number(report.lead_cs);
+        leads += Number(report.lead_cs);
+      }
+      const monthDays = new Date(start.getFullYear(), start.getMonth()+1, 0).getDate();
+      const elapsed = Math.max(1, days.filter(day => day <= new Date()).length);
+      for (const [prefix, team] of Object.entries(summary)) {
+        els[prefix+"Gross"].textContent = currency(team.gross);
+        els[prefix+"Return"].textContent = currency(team.returned) + " (" + percent(percentRatio(team.returned, team.gross)) + ")";
+        els[prefix+"ReturnCost"].textContent = currency(team.shipping);
+        els[prefix+"Nett"].textContent = currency(team.gross-team.returned);
+        els[prefix+"Projection"].textContent = currency(team.gross / elapsed * monthDays);
+        showChannelShare(prefix, (data.pareto || legacyChannelShares)[prefix]);
+        const target = getChannelTarget(data.monthly_target, prefix, data.pareto);
+        const progress = percentRatio(team.gross, target);
+        document.getElementById(prefix+"TargetDisplay").textContent = currency(target);
+        document.getElementById(prefix+"ActualDisplay").textContent = currency(team.gross);
+        document.getElementById(prefix+"ProgressPercent").textContent = percent(progress);
+        document.getElementById(prefix+"ProgressFill").style.width = Math.min(100,progress)+"%";
+      }
+      els.csLead.textContent = leads.toLocaleString("id-ID");
+      els.csClosing.textContent = summary.cs.orders.toLocaleString("id-ID") + " (" + percent(percentRatio(summary.cs.orders, leads)) + ")";
+      els.crmNewGross.textContent = currency(newRevenue);
+      els.crmRetention.textContent = percent(percentRatio(summary.crm.gross,newRevenue));
+      const daily = [...series.values()];
+      drawCsChart(daily);
+      drawCrmRevenueChart(daily);
+      drawCrmStackChart(daily);
+      renderCsDailyReport(daily);
+      renderCrmDailyReport(daily);
+      const gross = summary.cs.gross + summary.crm.gross;
+      els.csStatusBody.innerHTML = [...statuses].sort((a,b)=> b[1].gross-a[1].gross).map(([status, row]) =>
+        "<tr>" + [orderStatusBadge(status),row.orders,currency(row.gross),percent(percentRatio(row.gross,gross))].map(v=>reportCell(v)).join("") + "</tr>"
+      ).join("") || '<tr><td colspan="4">Belum ada pesanan pada periode ini.</td></tr>';
+      els.crmChartPeriod.textContent = "Target harian " + currency(getChannelTarget(data.monthly_target, "crm", data.pareto) / monthDays);
+      const tracking = data.tracking.map(row => ({
+        date:parseDateValue(row.invoice_date), source:"Eridigma", orderId:row.code || row.source_id, sourceId:row.source_id,
+        status:row.status, resi:row.tracking_no, expedition:row.expedition, customerName:row.customer_name,
+        trackingCost:Number(row.shipping_fee), customerPhoneRaw:row.customer_phone,
+        customerPhone:String(row.customer_phone || "").replace(/\D/g,"").replace(/^0/,"62")
+      }));
+      renderTrackingSection("cs", tracking, summary.cs.orders + summary.crm.orders);
     }
 
     function drawCsChart(rows) {
@@ -5732,10 +5799,10 @@ const SHEETS = {
       const totalRow = `
         <tr class="total-row">
           ${reportCell("TOTAL")}
-          ${reportCell(totals.leadCs.toLocaleString("id-ID"))}
+          ${reportCell(rows.some(row => row.leadCs != null) ? totals.leadCs.toLocaleString("id-ID") : "—")}
           ${reportCell(totals.closing.toLocaleString("id-ID"))}
           ${reportCell(totals.quantity.toLocaleString("id-ID"))}
-          ${reportCell(percent(totalClosingRate))}
+          ${reportCell(totals.leadCs > 0 ? percent(totalClosingRate) : "—")}
           ${reportCell(totalUpsell.toFixed(2))}
           ${reportCell(currency(totals.revenue))}
           ${reportCell("-")}
@@ -5752,10 +5819,10 @@ const SHEETS = {
         return `
           <tr>
             ${reportCell(longIndonesianDate(row.date), isHolidayDate(row.date) ? "holiday-cell" : "")}
-            ${reportCell(row.leadCs.toLocaleString("id-ID"))}
+            ${reportCell(row.leadCs?.toLocaleString("id-ID") ?? "—")}
             ${reportCell(row.closing.toLocaleString("id-ID"))}
             ${reportCell(row.quantity.toLocaleString("id-ID"))}
-            ${reportCell(percent(closingRate))}
+            ${reportCell(row.leadCs > 0 ? percent(closingRate) : "—")}
             ${reportCell(upsell.toFixed(2))}
             ${reportCell(currency(row.revenue))}
             ${reportCell(growthText, growthClass)}
@@ -5763,52 +5830,6 @@ const SHEETS = {
         `;
       }).join("");
       els.csDailyReportBody.innerHTML = totalRow + bodyRows;
-    }
-
-    function renderCrmReport() {
-      const [start, end] = getCrmRange();
-      if (!start || !end) return;
-      const crmRows = crmRowsInRange(start, end);
-      const newCustomerRows = crmNewCustomerRowsInRange(start, end);
-      const grossRows = grossAdvertiserRows(crmRows);
-      const newRows = grossAdvertiserRows(newCustomerRows);
-      const combinedRows = grossRows.concat(newRows);
-      const allStatusRows = crmRows.concat(newCustomerRows);
-      const gross = sumRows(grossRows);
-      const newGross = sumRows(newRows);
-      const totalGross = gross + newGross;
-      const returnRows = combinedRows.filter(row => isReturnStatus(row.status));
-      const returnRevenue = sumRows(returnRows);
-      const returnRate = percentRatio(returnRevenue, totalGross);
-      const returnCost = returnRows.reduce((total, row) => total + (row.returnCost || 0), 0);
-      const nett = totalGross - returnRevenue - returnCost;
-      const projection = projectionFrom(grossRows, start, end).value;
-      const [prevStart, prevEnd] = previousRange(start, end);
-      const previousProjection = projectionFrom(grossAdvertiserRows(crmRowsInRange(prevStart, prevEnd)), prevStart, prevEnd).value;
-      const retention = percentRatio(gross, newGross);
-      const dailyRows = buildCrmDailyRows(crmRows, newCustomerRows, start, end);
-
-      els.crmGross.textContent = currency(gross);
-      els.crmNewGross.textContent = currency(newGross);
-      els.crmRetention.textContent = percent(retention);
-      setProjectionMetric(els.crmProjection, projection, previousProjection);
-      els.crmReturn.textContent = `${currency(returnRevenue)} (${percent(returnRate)})`;
-      els.crmReturnCost.textContent = currency(returnCost);
-      els.crmNett.textContent = currency(nett);
-      els.crmChartPeriod.textContent = `${start.toLocaleDateString("id-ID")} - ${end.toLocaleDateString("id-ID")}`;
-      els.crmStatus.textContent = `${combinedRows.length.toLocaleString("id-ID")} baris CRM dan CS terbaca`;
-
-      drawCrmRevenueChart(dailyRows);
-      drawCrmStackChart(dailyRows);
-      renderCrmStatusTable(allStatusRows);
-      renderTrackingSection("crm", crmRows);
-      renderCrmDailyReport(dailyRows);
-      if (typeof updateChannelTargetBanner === 'function') {
-        updateChannelTargetBanner('crm', loadMonthlyTargetByMonth(), totalGross);
-      }
-      if (typeof renderBudgetingProposalTable === 'function') {
-        renderBudgetingProposalTable('crm', '#crmProposalTableBody');
-      }
     }
 
     function drawCrmRevenueChart(rows) {
@@ -5824,10 +5845,10 @@ const SHEETS = {
       const padLeft = 58, padRight = 22, padTop = 24, padBottom = 42;
       const width = rect.width - padLeft - padRight;
       const height = rect.height - padTop - padBottom;
-      const [startRange] = getCrmRange();
+      const [startRange] = getCsRange();
       const daysInMonth = startRange ? new Date(startRange.getFullYear(), startRange.getMonth() + 1, 0).getDate() : new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-      const monthlyTarget = loadMonthlyTargetByMonth();
-      const target = (monthlyTarget * 0.25) / daysInMonth; // 25% Pareto Share CRM harian
+      const monthlyTarget = csCrmData.monthly_target;
+      const target = getChannelTarget(monthlyTarget, "crm", csCrmData.pareto) / daysInMonth;
       const max = Math.max(1, target, ...rows.map(row => row.crmRevenue));
       const step = rows.length > 1 ? width / (rows.length - 1) : width;
 
@@ -5882,7 +5903,7 @@ const SHEETS = {
     function drawCrmStackChart(rows) {
       const canvas = document.getElementById("crmStackChart");
       const parentWidth = canvas.parentElement ? canvas.parentElement.clientWidth : canvas.clientWidth;
-      const desiredWidth = Math.max(parentWidth, rows.length * 78 + 80);
+      const desiredWidth = Math.max(parentWidth, Math.min(8000 / (window.devicePixelRatio || 1), rows.length * 78 + 80));
       canvas.style.width = `${desiredWidth}px`;
       const rect = canvas.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
@@ -5897,7 +5918,7 @@ const SHEETS = {
       const height = rect.height - padTop - padBottom;
       const max = Math.max(1, ...rows.map(row => row.mainRevenue + row.crossRevenue));
       const slot = rows.length ? width / rows.length : width;
-      const barWidth = Math.max(38, Math.min(58, slot * 0.74));
+      const barWidth = Math.max(1, Math.min(58, slot * 0.74));
       const bars = [];
 
       ctx.strokeStyle = "#dde4ee";
@@ -5927,7 +5948,7 @@ const SHEETS = {
         ctx.fillStyle = "#2563eb";
         ctx.fillRect(x, crossY, barWidth, crossH);
 
-        if (total > 0) {
+        if (total > 0 && barWidth >= 35) {
           ctx.fillStyle = "#18212f";
           ctx.font = "11px Inter, Arial";
           ctx.textAlign = "center";
@@ -5985,7 +6006,7 @@ const SHEETS = {
       els.crmStackTooltip.innerHTML = `
         <h3>${longIndonesianDate(row.date)}</h3>
         <div class="line"><span>Total omzet</span><strong>${currency(total)}</strong></div>
-        <div class="line"><span>Jumlah transaksi</span><strong>${row.transactions.size.toLocaleString("id-ID")}</strong></div>
+        <div class="line"><span>Jumlah transaksi</span><strong>${row.orders.toLocaleString("id-ID")}</strong></div>
         <div class="line tooltip-cross"><span>Cross Selling</span><strong>${currency(row.crossRevenue)} (${percent(percentRatio(row.crossRevenue, total))})</strong></div>
         ${productBreakdownLines(row.crossProducts)}
         <div class="line tooltip-main"><span>Produk Utama</span><strong>${currency(row.mainRevenue)} (${percent(percentRatio(row.mainRevenue, total))})</strong></div>
@@ -6031,20 +6052,19 @@ const SHEETS = {
         acc.totalRevenue += row.totalRevenue;
         return acc;
       }, { budget: 0, crmRevenue: 0, newRevenue: 0, totalRevenue: 0 });
+      const budgetAvailable = rows.some(row => row.budget != null);
       const totalRetention = percentRatio(totals.crmRevenue, totals.newRevenue);
       const totalCac = percentRatio(totals.budget, totals.totalRevenue);
-      const totalPamValue = totals.totalRevenue - (totals.totalRevenue * 0.455) - totals.budget;
-      const totalPamPct = percentRatio(totalPamValue, totals.totalRevenue);
       const totalRow = `
         <tr class="total-row">
           ${reportCell("TOTAL")}
-          ${reportCell(currency(totals.budget))}
+          ${reportCell(budgetAvailable ? currency(totals.budget) : "—")}
           ${reportCell(currency(totals.crmRevenue))}
           ${reportCell(currency(totals.newRevenue))}
           ${reportCell(percent(totalRetention))}
           ${reportCell(currency(totals.totalRevenue))}
-          ${reportCell(percent(totalCac))}
-          ${reportCell(`${currency(totalPamValue)} (${percent(totalPamPct)})`, totalPamValue >= 0 ? "positive-cell" : "negative-cell")}
+          ${reportCell(budgetAvailable && totals.totalRevenue > 0 ? percent(totalCac) : "—")}
+          ${reportCell(unavailablePam)}
           ${reportCell("-")}
         </tr>
       `;
@@ -6053,8 +6073,6 @@ const SHEETS = {
         const retention = percentRatio(row.crmRevenue, row.newRevenue);
         const totalRevenue = row.totalRevenue;
         const cac = percentRatio(row.budget, totalRevenue);
-        const pamValue = totalRevenue - (totalRevenue * 0.455) - row.budget;
-        const pamPct = percentRatio(pamValue, totalRevenue);
         const growth = previousRevenue > 0 ? ((totalRevenue - previousRevenue) / previousRevenue) * 100 : null;
         const growthText = growth === null ? "—" : `${growth >= 0 ? "&uarr;" : "&darr;"} ${percent(growth)}`;
         const growthClass = growth === null ? "" : (growth >= 0 ? "positive-cell" : "negative-cell");
@@ -6062,13 +6080,13 @@ const SHEETS = {
         return `
           <tr>
             ${reportCell(longIndonesianDate(row.date), isHolidayDate(row.date) ? "holiday-cell" : "")}
-            ${reportCell(currency(row.budget))}
+            ${reportCell(row.budget != null ? currency(row.budget) : "—")}
             ${reportCell(currency(row.crmRevenue))}
             ${reportCell(currency(row.newRevenue))}
             ${reportCell(percent(retention))}
             ${reportCell(currency(totalRevenue))}
-            ${reportCell(percent(cac))}
-            ${reportCell(`${currency(pamValue)} (${percent(pamPct)})`, pamValue >= 0 ? "positive-cell" : "negative-cell")}
+            ${reportCell(row.budget != null && totalRevenue > 0 ? percent(cac) : "—")}
+            ${reportCell(unavailablePam)}
             ${reportCell(growthText, growthClass)}
           </tr>
         `;
@@ -6133,17 +6151,17 @@ const SHEETS = {
           els.tooltip.style.left = `${event.clientX}px`;
           els.tooltip.style.top = `${event.clientY}px`;
           els.tooltip.style.opacity = "1";
-          drawAdvertiserChart(points.map(item => item.row));
+          drawAdvertiserChart(points.map(item => item.row), Number(advertiserCanvas.dataset.targetRevenue));
         } else {
           hoveredAdvertiserPoint = -1;
           els.tooltip.style.opacity = "0";
-          drawAdvertiserChart(points.map(item => item.row));
+          drawAdvertiserChart(points.map(item => item.row), Number(advertiserCanvas.dataset.targetRevenue));
         }
       });
       advertiserCanvas.addEventListener("mouseleave", () => {
         hoveredAdvertiserPoint = -1;
         els.tooltip.style.opacity = "0";
-        drawAdvertiserChart((advertiserCanvas._advertiserPoints || []).map(item => item.row));
+        drawAdvertiserChart((advertiserCanvas._advertiserPoints || []).map(item => item.row), Number(advertiserCanvas.dataset.targetRevenue));
       });
     }
 
@@ -6153,7 +6171,7 @@ const SHEETS = {
     // terpisah dari allRows: sekali fetch semua baris Webot tanpa filter tanggal,
     // di-cache di memori (dan lewat loadGoogleSheetCached juga di-cache session),
     // baru dihitung agregasi per customer di browser.
-    let clvWebotRows = null;
+    let clvLoaded = false;
     let clvLoading = false;
     let clvRows = [];
     let clvCurrentPage = 1;
@@ -6209,7 +6227,7 @@ const SHEETS = {
       const byCustomer = new Map();
 
       sorted.forEach(row => {
-        const key = row.customerPhone || (row.customerName ? `nama:${normalizeCompare(row.customerName)}` : "");
+        const key = row.customerPhone || (row.customerName && normalizeCompare(row.customerName) !== "anonim" ? `nama:${normalizeCompare(row.customerName)}` : "");
         if (!key) return;
         let entry = byCustomer.get(key);
         if (!entry) {
@@ -6222,7 +6240,8 @@ const SHEETS = {
             lastDate: row.date,
             products: new Map(), // key dinormalisasi (trim + lowercase) -> nama asli buat ditampilkan, biar "Vitameal" & "vitameal " gak keitung dobel
             csFirst: row.cs,
-            crmLast: row.cs,
+            crmLast: "",
+            crmNames: new Set(), advNames: new Set(),
             advFirst: row.advertiser,
             ongkirSet: new Set(), // Set biar nominal ongkir yang sama persis gak keulang di kolom Ongkir
             orderIdSet: new Set(),
@@ -6232,15 +6251,16 @@ const SHEETS = {
         }
         entry.omset += row.revenue || 0;
         entry.totalQty += row.quantity || 0;
-        if (row.product) {
+        if (row.product && row.product !== "Tanpa rincian produk") {
           const productKey = normalizeCompare(row.product);
           if (!entry.products.has(productKey)) entry.products.set(productKey, row.product);
         }
-        entry.ongkirSet.add(Math.round(row.returnCost || 0));
+        if (row.returnCost != null) entry.ongkirSet.add(Math.round(row.returnCost));
         if (row.orderId) entry.orderIdSet.add(row.orderId);
         else entry.rowsWithoutOrderId += 1;
         entry.lastDate = row.date;
-        entry.crmLast = row.cs;
+        if (row.segment === "CRM" && row.cs) { entry.crmLast = row.cs; entry.crmNames.add(row.cs); }
+        if (row.advertiser) entry.advNames.add(row.advertiser);
       });
 
       const today = startOfDay(new Date());
@@ -6258,6 +6278,7 @@ const SHEETS = {
           products: [...entry.products.values()],
           csFirst: entry.csFirst,
           crmLast: entry.crmLast,
+          crmNames: [...entry.crmNames], advNames: [...entry.advNames],
           advFirst: entry.advFirst,
           ongkirList: [...entry.ongkirSet],
           hariRentang,
@@ -6271,18 +6292,15 @@ const SHEETS = {
 
     async function ensureClvDataLoaded(forceRefresh = false) {
       if (clvLoading) return;
-      if (clvWebotRows && !forceRefresh) return;
+      if (clvLoaded && !forceRefresh) return;
       clvLoading = true;
-      els.clvStatus.textContent = "Memuat seluruh riwayat transaksi Webot...";
+      els.clvStatus.textContent = "Memuat seluruh riwayat transaksi Eridigma...";
       try {
-        const query = webotQuery(); // tanpa start/end = ambil semua baris, bukan cuma rentang dashboard
-        const rawRows = forceRefresh
-          ? await loadGoogleSheet(SHEETS.webot.id, SHEETS.webot.sheet, query)
-          : await loadGoogleSheetCached(SHEETS.webot.id, SHEETS.webot.sheet, query);
-        clvWebotRows = normalizeWebot(rawRows);
-        clvRows = buildCustomerLifetimeValueRows(clvWebotRows);
-        populateClvFilters();
-        els.clvStatus.textContent = `${clvRows.length.toLocaleString("id-ID")} customer terbaca (data Webot lengkap)`;
+        const data = await fetchOperations("customers");
+        clvRows = buildCustomerLifetimeValueRows(data.rows);
+        clvLoaded = true;
+        populateClvFilters(data.crm_names, data.advertisers);
+        els.clvStatus.textContent = `${clvRows.length.toLocaleString("id-ID")} customer terbaca (riwayat Eridigma)`;
       } catch (error) {
         console.warn("Gagal memuat data Customer Lifetime Value:", error);
         els.clvStatus.textContent = `Gagal memuat data CLV: ${error.message}. Coba klik Muat Ulang Data.`;
@@ -6291,11 +6309,11 @@ const SHEETS = {
       }
     }
 
-    function populateClvFilters() {
-      const crmNames = [...new Set(clvRows.map(row => row.crmLast).filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
-      const advNames = [...new Set(clvRows.map(row => row.advFirst).filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b, "id-ID"));
+    function populateClvFilters(crmNames, advNames) {
+      const category = els.clvKategoriFilter.value;
+      const categories = [...new Set(clvRows.map(row => row.kategori))];
+      els.clvKategoriFilter.replaceChildren(new Option("Semua Kategori", "all"), ...categories.map(name => new Option(name, name)));
+      els.clvKategoriFilter.value = categories.includes(category) ? category : "all";
 
       const currentCrm = els.clvCrmFilter.value || "all";
       els.clvCrmFilter.innerHTML = `<option value="all">Semua CRM</option>` +
@@ -6315,8 +6333,8 @@ const SHEETS = {
       const kategoriFilter = els.clvKategoriFilter.value || "all";
 
       return clvRows.filter(row => {
-        if (crmFilter !== "all" && row.crmLast !== crmFilter) return false;
-        if (advFilter !== "all" && row.advFirst !== advFilter) return false;
+        if (crmFilter !== "all" && !row.crmNames.includes(crmFilter)) return false;
+        if (advFilter !== "all" && !row.advNames.includes(advFilter)) return false;
         if (kategoriFilter !== "all" && row.kategori !== kategoriFilter) return false;
         if (search) {
           const haystack = normalizeCompare(`${row.name} ${row.phone}`);
@@ -6456,7 +6474,6 @@ const SHEETS = {
           els.dashboardPage.classList.add("hidden");
           els.advertiserPage.classList.add("hidden");
           els.csPage.classList.add("hidden");
-          els.crmPage.classList.add("hidden");
           els.shopeePage.classList.add("hidden");
           els.tiktokPage.classList.add("hidden");
           els.weeklyBudgetingPage.classList.add("hidden");
@@ -6479,30 +6496,22 @@ const SHEETS = {
           }
           if (page === "cs") {
             els.csPage.classList.remove("hidden");
-            loadSupportDataInBackground();
             renderCsReport();
-            return;
-          }
-          if (page === "crm") {
-            els.crmPage.classList.remove("hidden");
-            renderCrmReport();
             return;
           }
           if (page === "shopee") {
             els.shopeePage.classList.remove("hidden");
-            loadSupportDataInBackground();
             renderShopeeReport();
             return;
           }
           if (page === "tiktok") {
             els.tiktokPage.classList.remove("hidden");
-            loadSupportDataInBackground();
             renderTiktokReport();
             return;
           }
           if (page === "weekly-budgeting") {
             els.weeklyBudgetingPage.classList.remove("hidden");
-            loadSupportDataInBackground();
+            reportCache.delete("weekly");
             populateWeekPeriodSelect();
             renderWeeklyBudgetingPage();
             return;
@@ -6528,7 +6537,6 @@ const SHEETS = {
           }
           if (page === "admin-marketplace") {
             els.adminMarketplacePage.classList.remove("hidden");
-            loadSupportDataInBackground();
             renderAdminMarketplacePage();
             return;
           }
@@ -6582,18 +6590,24 @@ const SHEETS = {
         const button = event.target.closest("[data-budget-action]");
         if (!button) return;
         const id = button.dataset.id;
-        const item = combinedBudgetInputs().find(row => row.id === id);
+        const item = combinedBudgetInputs().find(row => String(row.id) === String(id));
         if (!item) return;
         if (button.dataset.budgetAction === "edit") {
           openBudgetingInputModal(item);
           return;
         }
-        if (!confirm("Yakin mau hapus inputan budgeting ini? Data di spreadsheet juga akan ikut terhapus.")) return;
-        advertiserBudgetInputs = advertiserBudgetInputs.filter(row => row.id !== id);
-        externalBudgetInputs = externalBudgetInputs.filter(row => row.id !== id);
-        saveBudgetingInputs();
-        deleteBudgetingInput(id);
-        renderAdvertiserReport();
+        if (!confirm("Yakin mau menghapus input budgeting ini?")) return;
+        deleteBudgetingInput(id)
+          .then(() => loadAdvertiserDashboard())
+          .then(() => render())
+          .catch(error => alert(error.message || "Input budgeting gagal dihapus."));
+      });
+      document.getElementById("csMonth").addEventListener("change", event => {
+        if (!event.target.value) return;
+        const [year, month] = event.target.value.split("-").map(Number);
+        updateCsInputs(new Date(year, month - 1, 1), new Date(year, month, 0));
+        els.csQuickFilters.querySelectorAll("button").forEach(item => item.classList.remove("active"));
+        renderCsReport();
       });
       els.csQuickFilters.addEventListener("click", event => {
         const button = event.target.closest("button[data-range]");
@@ -6604,51 +6618,37 @@ const SHEETS = {
         renderCsReport();
       });
       els.applyCsFilter.addEventListener("click", () => {
+        const [start, end] = getCsRange();
+        if (start && end) updateCsInputs(start, end);
         els.csQuickFilters.querySelectorAll("button").forEach(item => item.classList.remove("active"));
         renderCsReport();
       });
       els.csSelect.addEventListener("change", renderCsReport);
       els.csTrackDayFilter.addEventListener("change", renderCsReport);
       els.csTrackStatusFilter.addEventListener("change", renderCsReport);
-      els.openCsReportInput.addEventListener("click", openCsReportInputModal);
+      els.openCsReportInput.addEventListener("click", () => openCsReportInputModal());
       els.closeCsReportInput.addEventListener("click", closeCsReportInputModal);
       els.csReportInputModal.addEventListener("click", event => {
         if (event.target === els.csReportInputModal) closeCsReportInputModal();
       });
       els.csReportInputForm.addEventListener("submit", handleCsReportSubmit);
       els.csReportLeadInput.addEventListener("input", () => normalizePlainNumberInput(els.csReportLeadInput));
-      els.csReportInputBody.addEventListener("click", event => {
+      els.csReportInputBody.addEventListener("click", async event => {
         const button = event.target.closest("[data-cs-input-action]");
         if (!button) return;
         const id = button.dataset.id;
-        const item = combinedCsReportInputs().find(row => row.id === id);
+        const item = csCrmData.reports.find(row => String(row.id) === id);
         if (!item) return;
         if (button.dataset.csInputAction === "edit") {
-          openCsReportInputModal(item);
+          openCsReportInputModal({...item, leadCs: item.lead_cs});
           return;
         }
-        if (!confirm("Yakin mau hapus data laporan CS ini? Data di spreadsheet juga akan ikut terhapus.")) return;
-        csReportInputs = csReportInputs.filter(row => row.id !== id);
-        externalCsReportInputs = externalCsReportInputs.filter(row => row.id !== id);
-        saveCsReportInputs();
-        deleteCsReportInput(id);
-        renderCsReport();
+        if (!confirm("Hapus laporan CS ini?")) return;
+        try {
+          await csCrmApi("reports/" + id, "DELETE");
+          await renderCsReport();
+        } catch (error) { alert(error.message); }
       });
-      els.crmQuickFilters.addEventListener("click", event => {
-        const button = event.target.closest("button[data-range]");
-        if (!button) return;
-        els.crmQuickFilters.querySelectorAll("button").forEach(item => item.classList.remove("active"));
-        button.classList.add("active");
-        updateCrmInputs(...rangePreset(button.dataset.range));
-        renderCrmReport();
-      });
-      els.applyCrmFilter.addEventListener("click", () => {
-        els.crmQuickFilters.querySelectorAll("button").forEach(item => item.classList.remove("active"));
-        renderCrmReport();
-      });
-      els.crmSelect.addEventListener("change", renderCrmReport);
-      els.crmTrackDayFilter.addEventListener("change", renderCrmReport);
-      els.crmTrackStatusFilter.addEventListener("change", renderCrmReport);
       els.shopeeQuickFilters.addEventListener("click", event => {
         const button = event.target.closest("button[data-range]");
         if (!button) return;
@@ -6661,8 +6661,9 @@ const SHEETS = {
         els.shopeeQuickFilters.querySelectorAll("button").forEach(item => item.classList.remove("active"));
         renderShopeeReport();
       });
+      document.getElementById("shopeeAdvSelect").addEventListener("change", renderShopeeReport);
       els.shopeeStoreSelect.addEventListener("change", renderShopeeReport);
-      els.openShopeeBudgetInput.addEventListener("click", openShopeeBudgetInputModal);
+      els.openShopeeBudgetInput.addEventListener("click", () => openShopeeBudgetInputModal());
       els.closeShopeeBudgetInput.addEventListener("click", closeShopeeBudgetInputModal);
       els.shopeeBudgetInputModal.addEventListener("click", event => {
         if (event.target === els.shopeeBudgetInputModal) closeShopeeBudgetInputModal();
@@ -6675,18 +6676,13 @@ const SHEETS = {
         const button = event.target.closest("[data-shopee-input-action]");
         if (!button) return;
         const id = button.dataset.id;
-        const item = combinedShopeeBudgetInputs().find(row => row.id === id);
+        const item = marketData.shopee?.entries.find(row => row.id === id);
         if (!item) return;
         if (button.dataset.shopeeInputAction === "edit") {
           openShopeeBudgetInputModal(item);
           return;
         }
-        if (!confirm("Yakin mau hapus data budget Shopee ini? Data di spreadsheet juga akan ikut terhapus.")) return;
-        shopeeBudgetInputs = shopeeBudgetInputs.filter(row => row.id !== id);
-        externalShopeeBudgetInputs = externalShopeeBudgetInputs.filter(row => row.id !== id);
-        saveShopeeBudgetInputs();
-        deleteShopeeBudgetInput(id);
-        renderShopeeReport();
+        if (confirm("Hapus input budget ini?")) deleteMarketBudget("shopee", id, button);
       });
       els.tiktokQuickFilters.addEventListener("click", event => {
         const button = event.target.closest("button[data-range]");
@@ -6700,8 +6696,9 @@ const SHEETS = {
         els.tiktokQuickFilters.querySelectorAll("button").forEach(item => item.classList.remove("active"));
         renderTiktokReport();
       });
+      document.getElementById("tiktokAdvSelect").addEventListener("change", renderTiktokReport);
       els.tiktokStoreSelect.addEventListener("change", renderTiktokReport);
-      els.openTiktokBudgetInput.addEventListener("click", openTiktokBudgetInputModal);
+      els.openTiktokBudgetInput.addEventListener("click", () => openTiktokBudgetInputModal());
       els.closeTiktokBudgetInput.addEventListener("click", closeTiktokBudgetInputModal);
       els.tiktokBudgetInputModal.addEventListener("click", event => {
         if (event.target === els.tiktokBudgetInputModal) closeTiktokBudgetInputModal();
@@ -6714,18 +6711,13 @@ const SHEETS = {
         const button = event.target.closest("[data-tiktok-input-action]");
         if (!button) return;
         const id = button.dataset.id;
-        const item = combinedTiktokBudgetInputs().find(row => row.id === id);
+        const item = marketData.tiktok?.entries.find(row => row.id === id);
         if (!item) return;
         if (button.dataset.tiktokInputAction === "edit") {
           openTiktokBudgetInputModal(item);
           return;
         }
-        if (!confirm("Yakin mau hapus data budget Tiktokshop ini? Data di spreadsheet juga akan ikut terhapus.")) return;
-        tiktokBudgetInputs = tiktokBudgetInputs.filter(row => row.id !== id);
-        externalTiktokBudgetInputs = externalTiktokBudgetInputs.filter(row => row.id !== id);
-        saveTiktokBudgetInputs();
-        deleteTiktokBudgetInput(id);
-        renderTiktokReport();
+        if (confirm("Hapus input budget ini?")) deleteMarketBudget("tiktok", id, button);
       });
       els.adminMarketplaceQuickFilters.addEventListener("click", event => {
         const button = event.target.closest("button[data-range]");
@@ -6810,9 +6802,12 @@ const SHEETS = {
         els.crTargetModal.classList.remove("hidden");
       });
       els.closeCrTarget.addEventListener("click", () => els.crTargetModal.classList.add("hidden"));
-      els.saveCrTarget.addEventListener("click", () => {
+      els.saveCrTarget.addEventListener("click", async () => {
         const value = Number(els.crTargetInput.value || 0);
-        localStorage.setItem("niagakaraTargetCr", Number.isFinite(value) ? String(value) : "0");
+        if (!els.crTargetInput.reportValidity()) return;
+        try {
+          await csCrmApi("closing-target", "PUT", {month: els.csStartDate.value.slice(0,7), rate: value});
+        } catch (error) { alert(error.message); return; }
         els.crTargetModal.classList.add("hidden");
         renderCsReport();
       });
@@ -6826,7 +6821,6 @@ const SHEETS = {
         localStorage.setItem(link.dataset.trackKey, "1");
         window.setTimeout(() => {
           if (activePage === "cs") renderCsReport();
-          if (activePage === "crm") renderCrmReport();
         }, 250);
       });
       document.addEventListener("input", event => {
@@ -6888,8 +6882,6 @@ const SHEETS = {
 
     function populateAllFilters() {
       populateAdvertiserFilter();
-      populateCsFilter();
-      populateCrmFilter();
       populateShopeeFilter();
       populateTiktokFilter();
       populateAdminMarketplaceFilters();
@@ -6901,9 +6893,10 @@ const SHEETS = {
     let productWeeklyChartInstance = null;
     let productParetoChartInstance = null;
     const EXCLUDED_PRODUCT_STATUS = new Set(["draft", "waiting for payment", "cancelled", "canceled"]);
-    const PRODUCT_CHANNELS = ["ADV", "CRM", "Shopee", "Tiktokshop"];
+    const PRODUCT_CHANNELS = ["ADV", "CRM", "Shopee", "Tiktokshop", "Lainnya"];
 
     function productChannelLabel(row) {
+      if (row.segment) return row.segment;
       // Marketplace → platform langsung
       if (row.source === "Marketplace") {
         const t = String(row.type || "").trim();
@@ -6924,7 +6917,7 @@ const SHEETS = {
     }
 
     function productNormName(name) {
-      return productWajiName(canonicalProductName(name));
+      return name || "Tanpa rincian produk";
     }
 
     function isProductStatusValid(row) {
@@ -6934,10 +6927,9 @@ const SHEETS = {
     function productRowsForRange(start, end) {
       const s = startOfDay(start);
       const e = startOfDay(end);
-      return allRows.filter(row =>
+      return productReport.rows.filter(row =>
         row.date >= s && row.date <= e &&
         isProductStatusValid(row) &&
-        row.revenue > 0 &&
         productChannelLabel(row) !== null
       );
     }
@@ -6960,9 +6952,9 @@ const SHEETS = {
       return groups;
     }
 
-    function populateProductFilter(rows) {
+    function populateProductFilter() {
       const current = els.productSelect.value || "all";
-      const names = [...new Set(rows.map(row => productNormName(row.product)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id-ID"));
+      const names = [...new Set(productReport.products.map(productNormName).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id-ID"));
       els.productSelect.innerHTML = `<option value="all">Semua Produk</option>` +
         names.map(n => `<option value="${escapeHtml(n)}"${n === current ? " selected" : ""}>${escapeHtml(n)}</option>`).join("");
     }
@@ -6991,7 +6983,7 @@ const SHEETS = {
     function populateProdukUtamaFilter() {
       if (!els.produkUtamaFilter) return;
       const currentValue = els.produkUtamaFilter.value || "all";
-      const names = [...new Set(combinedBudgetInputs().map(item => item.product).filter(Boolean))]
+      const names = [...productReport.products]
         .sort((a, b) => a.localeCompare(b, "id-ID"));
       els.produkUtamaFilter.innerHTML = `<option value="all">Pilih Produk Utama</option>` +
         names.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
@@ -7058,11 +7050,12 @@ const SHEETS = {
         return;
       }
 
-      await ensureCoreDataForRange(rangeStart, rangeEnd);
+      const data = await periodReport("products", rangeStart, rangeEnd, els.produkUtamaNote, "mainProduct");
+      if (!data || activePage !== "product") return;
 
       const budgetByDate = new Map();
-      combinedBudgetInputs().forEach(item => {
-        if (!sameProductValue(item.product, selectedProduct)) return;
+      data.budgets.forEach(item => {
+        if (item.product !== selectedProduct) return;
         const date = parseDateValue(item.date);
         if (!date || date < rangeStart || date > rangeEnd) return;
         const key = dateKey(date);
@@ -7070,10 +7063,10 @@ const SHEETS = {
       });
 
       const omsetByDate = new Map();
-      allRows.forEach(row => {
+      data.rows.forEach(row => {
         if (row.source !== "Webot") return;
         if (!row.date || row.date < rangeStart || row.date > rangeEnd) return;
-        if (!sameProductValue(row.product, selectedProduct)) return;
+        if (row.product !== selectedProduct) return;
         const key = dateKey(row.date);
         omsetByDate.set(key, (omsetByDate.get(key) || 0) + (row.revenue || 0));
       });
@@ -7129,18 +7122,25 @@ const SHEETS = {
       if (els.produkUtamaMonth) els.produkUtamaMonth.addEventListener("change", renderProdukUtamaTable);
     }
 
-    function renderProductPage() {
+    async function renderProductPage() {
+      if (activePage !== "product") return;
       if (!els.productStartDate || !els.productEndDate) return;
 
       const [thisStart, thisEnd] = getProductRange();
-      if (!thisStart || !thisEnd) return;
+      if (!thisStart || !thisEnd || thisStart > thisEnd) {
+        els.productStatus.textContent = "Periksa tanggal awal dan akhir.";
+        return;
+      }
 
       const [prevStart, prevEnd] = prevMonthRange(thisStart);
+      const data = await periodReport("products", prevStart, thisEnd, els.productStatus);
+      if (!data || activePage !== "product") return;
+      productReport = data;
       const selectedProduct = els.productSelect.value || "all";
 
       // All rows for both periods (untuk populate filter pakai bulan ini dulu)
       const thisAllRows = productRowsForRange(thisStart, thisEnd);
-      populateProductFilter(thisAllRows);
+      populateProductFilter();
 
       // Apply filter produk
       const thisRows = filterByProduct(thisAllRows, selectedProduct);
@@ -7161,8 +7161,8 @@ const SHEETS = {
       const uniqueProducts = new Set(thisRows.map(r => productNormName(r.product))).size;
 
       els.productKpiGrid.innerHTML = `
-        <article class="card kpi"><div><span>Total Omset Bulan Ini</span><strong>${currency(thisTotal)}</strong></div><small>${thisRows.length.toLocaleString("id-ID")} transaksi</small></article>
-        <article class="card kpi"><div><span>Total Omset Bulan Lalu</span><strong>${currency(prevTotal)}</strong></div><small>${prevRows.length.toLocaleString("id-ID")} transaksi</small></article>
+        <article class="card kpi"><div><span>Total Omset Bulan Ini</span><strong>${currency(thisTotal)}</strong></div><small>${countUniqueOrders(thisRows).toLocaleString("id-ID")} transaksi</small></article>
+        <article class="card kpi"><div><span>Total Omset Bulan Lalu</span><strong>${currency(prevTotal)}</strong></div><small>${countUniqueOrders(prevRows).toLocaleString("id-ID")} transaksi</small></article>
         <article class="card kpi"><div><span>Growth</span><strong>${growth === null ? "—" : percent(growth)}</strong></div><small>${growth === null ? "tidak ada data pembanding" : growth >= 0 ? "naik dari bulan lalu" : "turun dari bulan lalu"}</small></article>
         <article class="card kpi"><div><span>Top Channel</span><strong>${escapeHtml(topChannel)}</strong></div><small>${uniqueProducts} produk terjual</small></article>
       `;
@@ -7235,7 +7235,7 @@ const SHEETS = {
         "ADV": "#2563eb",
         "CRM": "#7c3aed",
         "Shopee": "#f97316",
-        "Tiktokshop": "#e11d48"
+        "Tiktokshop": "#e11d48", "Lainnya": "#64748b"
       };
 
       // Hitung omset per channel per minggu
@@ -7322,14 +7322,15 @@ const SHEETS = {
       const productMap = new Map();
       thisRows.forEach(row => {
         const name = productNormName(row.product) || "Tanpa produk";
-        const item = productMap.get(name) || { name, thisRevenue: 0, count: 0 };
+        const item = productMap.get(name) || { name, thisRevenue: 0, count: 0, orders: new Set() };
         item.thisRevenue += row.revenue;
-        item.count++;
+        item.orders.add(row.orderId);
+        item.count = item.orders.size;
         productMap.set(name, item);
       });
       prevRows.forEach(row => {
         const name = productNormName(row.product) || "Tanpa produk";
-        const item = productMap.get(name) || { name, thisRevenue: 0, count: 0 };
+        const item = productMap.get(name) || { name, thisRevenue: 0, count: 0, orders: new Set() };
         item.prevRevenue = (item.prevRevenue || 0) + row.revenue;
         productMap.set(name, item);
       });
@@ -7339,7 +7340,7 @@ const SHEETS = {
 
       const totalPrev = sortedProducts.reduce((s, p) => s + (p.prevRevenue || 0), 0);
       const totalGrowth = totalPrev > 0 ? ((grandTotal - totalPrev) / totalPrev) * 100 : null;
-      const totalCount = sortedProducts.reduce((s, p) => s + p.count, 0);
+      const totalCount = countUniqueOrders(thisRows);
 
       const growthCell = (thisRev, prevRev) => {
         if (!prevRev) return `<span class="product-growth-neu">—</span>`;
@@ -7371,7 +7372,7 @@ const SHEETS = {
         }).join("");
 
       els.productTableNote.textContent = `${sortedProducts.length} produk — bulan ini vs bulan lalu`;
-      els.productStatus.textContent = `${thisRows.length.toLocaleString("id-ID")} transaksi bulan ini`;
+      els.productStatus.textContent = `${countUniqueOrders(thisRows).toLocaleString("id-ID")} transaksi bulan ini`;
 
       renderProdukUtamaTable();
     }
@@ -7405,6 +7406,7 @@ const SHEETS = {
 
     // Webot = Soscom Meta (New Customer per Adv, Repeat = CRM). Marketplace = Shopee / TikTokShop.
     function returnClassify(row) {
+      if (row.segment === "Lainnya") return {group:"other", repeat:false, platform:row.platformAdvertiser || "Lainnya", advertiser:row.advertiser};
       if (row.source === "Webot") {
         const isRepeat = normalizeCompare(row.type).includes("repeat");
         return {
@@ -7425,7 +7427,7 @@ const SHEETS = {
       const rangeStart = startOfDay(start);
       const rangeEnd = startOfDay(end);
       const items = [];
-      allRows.forEach(row => {
+      returnRows.forEach(row => {
         if (!row.date || row.date < rangeStart || row.date > rangeEnd) return;
         if (!isReturnStatus(row.status)) return;
         const info = returnClassify(row);
@@ -7547,6 +7549,7 @@ const SHEETS = {
     }
 
     function returnPlatformTag(order) {
+      if (order.group === "other") return '<span class="rt-tag">' + escapeHtml(order.platform) + '</span>';
       if (order.group === "shopee") return `<span class="rt-tag rt-tag-shopee">Shopee</span>`;
       if (order.group === "tiktok") return `<span class="rt-tag rt-tag-tiktok">Tiktokshop</span>`;
       return order.repeat
@@ -7590,7 +7593,9 @@ const SHEETS = {
     async function renderReturnPage() {
       if (!els.returnPage) return;
       const [start, end] = getReturnRange();
-      await ensureCoreDataForRange(start, end);
+      const data = await periodReport("returns", start, end, els.returnStatus);
+      if (!data) return;
+      returnRows = data.rows;
       const items = collectReturnItems();
       renderReturnCards(items);
       renderReturnBreakdown(els.returnProductGrid, items, item => canonicalProductName(item.row.product), "Nama Produk", "Tanpa produk");
@@ -7622,7 +7627,6 @@ const SHEETS = {
     function renderCurrentPage() {
       if (activePage === "advertiser") return renderAdvertiserReport();
       if (activePage === "cs") return renderCsReport();
-      if (activePage === "crm") return renderCrmReport();
       if (activePage === "shopee") return renderShopeeReport();
       if (activePage === "tiktok") return renderTiktokReport();
       if (activePage === "weekly-budgeting") return renderWeeklyBudgetingPage();
@@ -7636,7 +7640,6 @@ const SHEETS = {
       render();
       renderAdvertiserReport();
       renderCsReport();
-      renderCrmReport();
       renderShopeeReport();
       renderTiktokReport();
       renderWeeklyBudgetingPage();
@@ -7649,18 +7652,6 @@ const SHEETS = {
       }
       if (activePage === "advertiser" && useLatestAdvertiserMonthIfCurrentIsEmpty()) {
         els.advertiserStatus.textContent = "Menampilkan bulan data Soscom terakhir";
-      }
-      if (activePage === "cs" && useLatestCsMonthIfCurrentIsEmpty()) {
-        els.csStatus.textContent = "Menampilkan bulan data CS Soscom terakhir";
-      }
-      if (activePage === "crm" && useLatestCrmMonthIfCurrentIsEmpty()) {
-        els.crmStatus.textContent = "Menampilkan bulan data CRM terakhir";
-      }
-      if (activePage === "shopee" && useLatestShopeeMonthIfCurrentIsEmpty()) {
-        els.shopeeStatus.textContent = "Menampilkan bulan data Shopee terakhir";
-      }
-      if (activePage === "tiktok" && useLatestTiktokMonthIfCurrentIsEmpty()) {
-        els.tiktokStatus.textContent = "Menampilkan bulan data Tiktokshop terakhir";
       }
     }
 
@@ -8346,8 +8337,8 @@ const SHEETS = {
         const [prevStart, prevEnd] = [new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000), new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000)];
 
         // Independent calculation - directly from actual data, not affected by target/budgeting
-        const currentWeekRows = weeklyRowsInRange(start, end).detailRows;
-        const prevWeekRows = weeklyRowsInRange(prevStart, prevEnd).detailRows;
+        const currentWeekRows = weeklyRowsInRange(start, end).detailRows.concat(weeklyMarketplaceRowsInRange(start, end));
+        const prevWeekRows = weeklyRowsInRange(prevStart, prevEnd).detailRows.concat(weeklyMarketplaceRowsInRange(prevStart, prevEnd));
 
         // Calculate metrics
         const curBudget = currentWeekRows.reduce((sum, r) => sum + (r.budget || 0), 0);
@@ -8431,7 +8422,7 @@ const SHEETS = {
         const cacs = [];
 
         weeks.forEach(w => {
-            const data = weeklyRowsInRange(w.start, w.end).detailRows;
+            const data = weeklyRowsInRange(w.start, w.end).detailRows.concat(weeklyMarketplaceRowsInRange(w.start, w.end));
             const b = data.reduce((sum, r) => sum + (r.budget || 0), 0);
             const r = data.reduce((sum, r) => sum + (r.revenue || 0), 0);
             const c = r > 0 ? (b / r) * 100 : 0;
@@ -8594,9 +8585,9 @@ const SHEETS = {
     
     
     function updateChannelTargetBannerWithCustom(pageType, customTarget, activeRevenue) {
-        if (customTarget <= 0) return;
+        
 
-        const percent = activeRevenue > 0 ? Math.round((activeRevenue / customTarget) * 100) : 0;
+        const percent = customTarget > 0 ? Math.round((activeRevenue / customTarget) * 100) : 0;
         const safePercent = Math.min(100, percent);
 
         const displayElements = {
@@ -8642,9 +8633,6 @@ const SHEETS = {
 
         // Run updates on initial load
         setTimeout(() => {
-            renderWoWComparison();
-            renderTrendChart();
-            updateMonthlyAndWeeklyTargetProgress();
             checkParetoWarnings();
         }, 1000);
     }
@@ -9146,50 +9134,21 @@ const SHEETS = {
         await forceRefreshCoreDataForRange(...getSelectedRange());
         render();
       },
-      advertiser: async () => {
-        await forceRefreshCoreDataForRange(...getAdvertiserRange());
-        await forceRefreshSupportingData();
-        renderAdvertiserReport();
-      },
-      cs: async () => {
-        await forceRefreshCoreDataForRange(...getCsRange());
-        await forceRefreshSupportingData();
-        renderCsReport();
-      },
-      crm: async () => {
-        await forceRefreshCoreDataForRange(...getCrmRange());
-        renderCrmReport();
-      },
-      shopee: async () => {
-        await forceRefreshCoreDataForRange(...getShopeeRange());
-        await forceRefreshSupportingData();
-        renderShopeeReport();
-      },
+      advertiser: renderAdvertiserReport,
+      cs: renderCsReport,
+      shopee: renderShopeeReport,
       tiktok: async () => {
-        await forceRefreshCoreDataForRange(...getTiktokRange());
-        await forceRefreshSupportingData();
-        await syncLoadTiktokPamFromCloud(); // narik ulang CAC/setting Estimasi PAM dari user/device lain
-        renderTiktokReport(); // renderTiktokReport() sudah otomatis panggil renderTiktokPamTable()
+        await Promise.all([renderTiktokReport(), syncLoadTiktokPamFromCloud()]);
+        renderTiktokPamTable();
       },
       "weekly-budgeting": async () => {
-        await forceRefreshCoreDataForRange(...getSelectedWeekRange());
-        await forceRefreshSupportingData();
-        if (typeof syncLoadFromCloud === "function") await syncLoadFromCloud();
-        renderWeeklyBudgetingPage();
+        reportCache.delete("weekly");
+        await syncLoadFromCloud();
+        return renderWeeklyBudgetingPage();
       },
-      product: async () => {
-        await forceRefreshCoreDataForRange(...getProductRange());
-        renderProductPage();
-      },
-      "return": async () => {
-        await forceRefreshCoreDataForRange(...getReturnRange());
-        renderReturnPage();
-      },
-      "admin-marketplace": async () => {
-        await forceRefreshCoreDataForRange(...getAdminMarketplaceRange());
-        await forceRefreshSupportingData();
-        renderAdminMarketplacePage();
-      }
+      product: () => { reportCache.delete("products"); reportCache.delete("mainProduct"); return renderProductPage(); },
+      "return": () => { reportCache.delete("returns"); return renderReturnPage(); },
+      "admin-marketplace": renderAdminMarketplacePage
     };
 
     const PAGE_REFRESH_STATUS_ELS = {
@@ -9284,36 +9243,17 @@ const SHEETS = {
         return saveMonthlyTargetByMonth(value);
     }
 
-    function calculateParetoShares(monthlyTarget) {
-        if (!monthlyTarget || monthlyTarget <= 0) {
-            return { shopee: 0, soscom: 0, crm: 0, tiktokshop: 0 };
-        }
-        return {
-            shopee: (monthlyTarget * 45) / 100,
-            soscom: (monthlyTarget * 20) / 100,
-            crm: (monthlyTarget * 25) / 100,
-            tiktokshop: (monthlyTarget * 10) / 100
-        };
+    const legacyChannelShares = {adv:20, cs:20, crm:25, shopee:45, tiktok:10};
+
+    function getChannelTarget(monthlyTarget, channel, shares) {
+      const key = channel === "advertiser" ? "adv" : channel;
+      return Number(monthlyTarget || 0) * (shares || legacyChannelShares)[key] / 100;
     }
 
-    function getChannelTarget(monthlyTarget, channel) {
-        if (!monthlyTarget || monthlyTarget <= 0) return 0;
-        
-        const channelLower = (channel || '').toLowerCase();
-        
-        // Calculate shares based on monthly target
-        const shopeeShare = (monthlyTarget * 45) / 100;
-        const soscomShare = (monthlyTarget * 20) / 100;
-        const crmShare = (monthlyTarget * 25) / 100;
-        const tiktokShare = (monthlyTarget * 10) / 100;
-        
-        if (channelLower.includes('shopee')) return shopeeShare;
-        if (channelLower.includes('tiktok')) return tiktokShare;
-        if (channelLower.includes('crm')) return crmShare;
-        if (channelLower.includes('soscom') || channelLower.includes('meta') || channelLower.includes('advertiser') || channelLower.includes('cs')) {
-            return soscomShare; // Advertiser & CS both get 20%
-        }
-        return 0;
+    function showChannelShare(key, share) {
+      document.querySelectorAll('[data-channel-share="' + key + '"]').forEach(label => {
+        label.textContent = Number(share).toLocaleString("id-ID") + "%";
+      });
     }
 
     function updateChannelTargetBanner(pageType, monthlyTarget, activeRevenue) {
@@ -9353,7 +9293,17 @@ const SHEETS = {
     function getBudgetingProposalsByChannel(channel) {
         const key = currentPeriodKey();
         const saved = budgetingSavesByPeriod[key];
-        const rows = (saved && Array.isArray(saved.rows) && saved.rows.length) ? saved.rows : weeklyProposalRows;
+        let rows = saved?.rows?.length ? saved.rows : weeklyProposalRows;
+        if (channel === "shopee" || channel === "tiktok") {
+            const [start, end] = channel === "shopee" ? getShopeeRange() : getTiktokRange();
+            if (!start || !end) return [];
+            const from = dateKey(start);
+            const to = dateKey(end);
+            rows = Object.entries(budgetingSavesByPeriod).filter(([period]) => {
+                const [weekStart, weekEnd] = period.split("|");
+                return weekStart <= to && weekEnd >= from;
+            }).flatMap(([, plan]) => plan.rows || []);
+        }
         
         if (!rows || !rows.length) return [];
 
@@ -9369,7 +9319,8 @@ const SHEETS = {
                     // Hanya ambil data dengan kolom kanal Meta saja
                     return platform === 'meta' || platform.includes('meta');
                 }
-                if (channelLower === 'cs') {
+                if (channelLower === 'cs' || channelLower === 'cs-crm') {
+                    if (channelLower === 'cs-crm' && platform.includes('crm')) return true;
                     return platform.includes('meta') || platform.includes('facebook') || platform.includes('instagram') || platform.includes('google') || (platform.includes('tiktok') && !platform.includes('tiktokshop'));
                 }
                 return false;
@@ -9381,18 +9332,19 @@ const SHEETS = {
 
     function renderBudgetingProposalTable(channel, tableBodySelector) {
         const proposals = getBudgetingProposalsByChannel(channel);
-        if (!proposals.length) return;
-
         const tbody = document.querySelector(tableBodySelector);
         if (!tbody) return;
+        if (!proposals.length) {
+            tbody.innerHTML = '<tr><td colspan="5">Belum ada rekomendasi terpilih.</td></tr>';
+            return;
+        }
 
         let totalBudget = 0;
         let totalRevenue = 0;
 
+        const settings = currentWeeklySettings();
         const rows = proposals.map(row => {
-            const budget = parseFloat(row.manualBudget) || parseFloat(row.recommendationBudget) || 0;
-            const cac = parseFloat(row.manualTargetCac) || parseFloat(row.recommendationTargetCac) || 0;
-            const revenue = cac > 0 ? budget / (cac / 100) : 0;
+            const {budget, targetCac: cac, targetRevenue: revenue} = effectiveProposal(row, settings);
 
             totalBudget += budget;
             totalRevenue += revenue;
@@ -9401,7 +9353,7 @@ const SHEETS = {
             return rowHTML;
         });
 
-        const avgCac = totalBudget > 0 ? ((totalBudget / totalRevenue) * 100).toFixed(1) : 0;
+        const avgCac = totalRevenue > 0 ? ((totalBudget / totalRevenue) * 100).toFixed(1) : 0;
 
         tbody.innerHTML = rows.join('') + '<tr class="total-row" style="font-weight: bold; background: var(--soft);"><td>Total Proposal</td><td>-</td><td>' + currency(totalBudget) + '</td><td>' + currency(totalRevenue) + '</td><td>' + avgCac + '%</td></tr>';
     }
@@ -9482,45 +9434,102 @@ const SHEETS = {
     }
 
 
-    function setupTargetManagement() {
-      // Load saved monthly target and set input value
-      const savedTarget = loadMonthlyTarget();
-      if (savedTarget > 0) {
-        els.monthlyTargetInput.value = formatCurrencyInput(savedTarget);
-        updateMonthlyTargetDisplay(savedTarget);
+    function updateParetoQuota() {
+      const fields = document.querySelectorAll("#monthlyPareto [data-share]");
+      const target = parseMoney(els.monthlyTargetInput.value);
+      const shares = {};
+      let remaining = 10000;
+      let complete = true;
+      for (const field of fields) {
+        const key = field.dataset.share;
+        const value = field.valueAsNumber;
+        const valid = Number.isFinite(value) && value >= 0 && value <= 100 && !field.validity.stepMismatch;
+        complete &&= valid;
+        shares[key] = value;
+        if (Number.isFinite(value)) remaining -= Math.round(value * 100);
+        document.querySelector('[data-share-amount="' + key + '"]').textContent = valid ? currency(target * value / 100) : "";
       }
+      const label = Math.abs(remaining / 100).toLocaleString("id-ID");
+      document.getElementById("paretoRemaining").textContent = (remaining < 0 ? "Melebihi kuota " : "Sisa kuota ") + label + "%";
+      if (editingTargetMonth) els.saveMonthlyTarget.disabled = targetSavePending || !complete || remaining !== 0;
+      return complete && remaining === 0 ? shares : null;
+    }
 
-      // Event handler for save monthly target button
-      els.saveMonthlyTarget.addEventListener("click", () => {
-        const inputValue = els.monthlyTargetInput.value.trim();
-        if (!inputValue) {
-          alert("Masukkan target revenue bulanan terlebih dahulu");
-          return;
+    function setupTargetManagement() {
+      const input = els.monthlyTargetInput;
+      const button = els.saveMonthlyTarget;
+      const feedback = document.getElementById("monthlyTargetFeedback");
+      const pareto = document.getElementById("monthlyPareto");
+      const dialog = document.getElementById("monthlyTargetDialog");
+      const edit = document.getElementById("editMonthlyTarget");
+      const cancel = document.getElementById("cancelMonthlyTarget");
+      const errorMessage = document.getElementById("monthlyTargetError");
+      pareto.addEventListener("input", updateParetoQuota);
+      input.addEventListener("input", updateParetoQuota);
+      edit.addEventListener("click", () => {
+        if (targetSavePending || !savedMonthlyTarget || savedMonthlyTarget.month !== getActiveMonthKeyFromDashboard()) return;
+        editingTargetMonth = savedMonthlyTarget.month;
+        document.getElementById("monthlyTargetPeriod").textContent = new Intl.DateTimeFormat("id-ID", {
+          month: "long", year: "numeric"
+        }).format(parseDateValue(editingTargetMonth + "-01"));
+        input.value = formatCurrencyInput(savedMonthlyTarget.value);
+        for (const field of pareto.querySelectorAll("[data-share]")) {
+          field.value = savedMonthlyTarget.shares?.[field.dataset.share] ?? "";
         }
-
-        const numericValue = parseMoney(inputValue);
-        if (numericValue <= 0 || isNaN(numericValue)) {
-          alert("Target harus berupa angka positif");
-          return;
-        }
-
-        if (saveMonthlyTarget(numericValue)) {
-          updateMonthlyTargetDisplay(numericValue);
-          alert("Target revenue bulanan berhasil disimpan!");
-
-          // Refresh weekly budgeting page to update progress bars
-          if (els.weeklyBudgetingPage && !els.weeklyBudgetingPage.classList.contains("hidden")) {
-            renderWeeklyBudgetingPage();
-          }
-        } else {
-          alert("Gagal menyimpan target. Coba lagi.");
-        }
+        errorMessage.textContent = "";
+        updateParetoQuota();
+        dialog.showModal();
+        input.select();
       });
-
-      // Auto-save when pressing Enter in input field
-      els.monthlyTargetInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          els.saveMonthlyTarget.click();
+      cancel.addEventListener("click", () => dialog.close());
+      dialog.addEventListener("cancel", event => {
+        if (targetSavePending) event.preventDefault();
+      });
+      dialog.addEventListener("close", () => { editingTargetMonth = null; });
+      document.getElementById("monthlyTargetForm").addEventListener("submit", async event => {
+        event.preventDefault();
+        const month = editingTargetMonth;
+        if (targetSavePending || !month || month !== getActiveMonthKeyFromDashboard()) return;
+        const raw = input.value.trim();
+        if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(raw)) {
+          errorMessage.textContent = "Masukkan rupiah bulat, misalnya 5.000.000.";
+          return;
+        }
+        const shares = updateParetoQuota();
+        if (!shares) return;
+        const value = Number(raw.replace(/\./g, ""));
+        const [year, monthNumber] = month.split("-").map(Number);
+        targetSavePending = true;
+        errorMessage.textContent = "";
+        cancel.disabled = true;
+        edit.disabled = true;
+        pareto.disabled = true;
+        button.disabled = true;
+        input.readOnly = true;
+        try {
+          const response = await fetch("/api/v1/dashboard/monthly-target", {
+            method: "PUT", credentials: "same-origin",
+            headers: {"Content-Type":"application/json", Accept:"application/json",
+              "X-CSRF-TOKEN":document.querySelector('meta[name="csrf-token"]').content},
+            body: JSON.stringify({year, month:monthNumber, target_revenue:value, pareto:shares})
+          });
+          if (!response.ok) throw new Error("Target gagal disimpan.");
+          savedMonthlyTarget = {month, value, shares};
+          document.getElementById("monthlyTargetAmount").textContent = currency(value);
+          reportCache.delete("weekly");
+          feedback.textContent = "Target " + month + " tersimpan.";
+          dialog.close();
+          await renderEridigmaDashboard(...getSelectedRange());
+        } catch (error) {
+          errorMessage.textContent = error.message;
+        } finally {
+          targetSavePending = false;
+          input.readOnly = false;
+          pareto.disabled = false;
+          cancel.disabled = false;
+          edit.disabled = false;
+          if (dialog.open) updateParetoQuota();
+          else edit.focus();
         }
       });
     }
@@ -9564,6 +9573,7 @@ const SHEETS = {
       loadTiktokBudgetInputs();
       setupNavigation();
       setupFilters();
+      setupProductRankModal();
       setupProductPage();
       setupReturnPage();
       setupProdukUtamaFilter();
@@ -9577,7 +9587,7 @@ const SHEETS = {
       updateInputs(...rangePreset("thisMonth"));
       updateAdvertiserInputs(...rangePreset("thisMonth"));
       updateCsInputs(...rangePreset("thisMonth"));
-      updateCrmInputs(...rangePreset("thisMonth"));
+      renderEridigmaDashboard(...getSelectedRange());
       updateShopeeInputs(...rangePreset("thisMonth"));
       updateTiktokInputs(...rangePreset("thisMonth"));
       updateAdminMarketplaceInputs(...rangePreset("thisMonth"));
@@ -9626,7 +9636,7 @@ const SHEETS = {
         const activePage = document.querySelector('.page:not(.hidden)')?.id?.replace('-page', '') || 
                          window.activePage || 'dashboard';
         
-        if (activePage === 'shopee' || activePage === 'tiktok' || activePage === 'advertiser' || 
+        if (activePage === 'advertiser' || 
             activePage === 'cs' || activePage === 'crm') {
             
             // Get monthly target for active month
@@ -9669,14 +9679,3 @@ const SHEETS = {
     }
 
       
-    // Hook into render to update dashboard targets
-    const originalRender = window.render;
-    if (typeof originalRender === 'function') {
-        window.render = function() {
-            originalRender();
-            if (typeof updateDashboardTargetProgress === 'function') {
-                setTimeout(updateDashboardTargetProgress, 100);
-            }
-        };
-    }
-

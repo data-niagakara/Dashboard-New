@@ -521,8 +521,17 @@
         grid-template-columns: minmax(0, 1.6fr) minmax(320px, 0.8fr);
     }
 
+    .status-ratio-grid {
+        @apply grid gap-4 mb-5;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .rank-grid {
         @apply grid grid-cols-4 gap-3.5 mb-5;
+    }
+
+    .rank-grid.rank-grid-three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     .panel {
@@ -661,6 +670,26 @@
 
     .rank-value strong {
         @apply block text-[13px] font-bold text-slate-900;
+    }
+
+    .rank-product-trigger {
+        width: 100%;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .rank-product-trigger:focus-visible {
+        @apply outline-none ring-2 ring-brand-navy ring-offset-2;
+    }
+
+    .rank-section-title {
+        @apply mb-2 text-xs font-extrabold uppercase tracking-wider text-brand-navy;
+    }
+
+    .rank-section-title-divider {
+        @apply mt-5 border-t border-brand-line pt-4;
     }
 
     .ratio-item {
@@ -836,6 +865,7 @@
     .status-delivery { @apply bg-blue-100 text-blue-900; }
     .status-packing { @apply bg-orange-100 text-orange-800; }
     .status-waiting { @apply bg-violet-100 text-violet-900; }
+    .status-cancelled { @apply bg-slate-200 text-slate-800; }
     .status-return { @apply bg-rose-100 text-rose-800; }
     .status-lost { @apply bg-red-100 text-red-800; }
 
@@ -1090,6 +1120,22 @@
 
     .modal.wide-modal {
         @apply max-w-[920px] max-h-[88vh] overflow-auto;
+    }
+
+    .product-rank-modal {
+        @apply max-w-[640px] max-h-[88vh] overflow-y-auto;
+    }
+
+    .product-rank-modal-header {
+        @apply flex items-start justify-between gap-4;
+    }
+
+    .product-rank-modal-header h2 {
+        @apply mb-2;
+    }
+
+    .product-rank-modal-close {
+        @apply grid h-9 w-9 shrink-0 place-items-center rounded-full border border-brand-line bg-white text-xl text-brand-muted transition hover:bg-slate-100 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-navy;
     }
 
     .modal h2 {
@@ -1436,6 +1482,7 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .rank-grid { grid-template-columns: 1fr; }
+    .rank-grid.rank-grid-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .rt-cards,
     .rt-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -1468,6 +1515,7 @@
     }
     .panel-note { text-align: left; }
     .chart-wrap { height: 270px; }
+    .rank-grid.rank-grid-three { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 640px) {
@@ -1481,3 +1529,10 @@
         grid-template-columns: 1fr;
     }
 }
+
+#monthlyPareto { border: 0; padding: 0; margin: 1rem 0; min-width: 0; }
+#monthlyPareto legend { font-weight: 600; margin-bottom: .5rem; }
+.pareto-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: .6rem; }
+.pareto-inputs label { display: grid; gap: .25rem; }
+.pareto-inputs input { width: 100%; padding: .4rem; border: 1px solid #aebac5; border-radius: .4rem; }
+#paretoRemaining { display: block; margin-top: .6rem; font-weight: 600; }

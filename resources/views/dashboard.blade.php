@@ -3,8 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Niagakara | Dashboard</title>
-    <link rel="icon" type="image/jpeg" href="https://cdn.phototourl.com/member/2026-08-18-34756943-176f-45a8-8a61-3de896b78097.jpg">
+    <link rel="icon" type="image/jpeg" href="{{ asset('images/logo-niagakara.jpg') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="antialiased text-slate-900 selection:bg-teal-100 selection:text-teal-900">
@@ -14,7 +15,6 @@
         @include('dashboard.pages.dashboard')
         @include('dashboard.pages.advertiser')
         @include('dashboard.pages.cs')
-        @include('dashboard.pages.crm')
         @include('dashboard.pages.shopee')
         @include('dashboard.pages.tiktok')
         @include('dashboard.pages.weekly-budgeting')

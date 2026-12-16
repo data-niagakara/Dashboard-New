@@ -6,14 +6,14 @@
           </div>
           <div class="topbar-actions">
             <x-ui.button variant="secondary" class="refresh-btn page-refresh-btn" data-refresh-page="dashboard" title="Muat ulang data tanpa reload halaman"><span class="refresh-icon">⟳</span> Refresh Data</x-ui.button>
-            <div class="status-pill" id="sourceStatus">Memuat data real Google Sheets...</div>
+            <div class="status-pill" id="sourceStatus">Menghubungkan ke API Eridigma...</div>
           </div>
         </div>
 
         <section class="filters" aria-label="Filter dashboard">
           <div class="date-row">
-            <x-ui.input label="Tanggal awal" id="startDate" type="date" />
-            <x-ui.input label="Tanggal akhir" id="endDate" type="date" />
+            <x-ui.input label="Tanggal awal" id="startDate" type="date" value="{{ now('Asia/Jakarta')->startOfMonth()->toDateString() }}" />
+            <x-ui.input label="Tanggal akhir" id="endDate" type="date" value="{{ now('Asia/Jakarta')->toDateString() }}" />
             <x-ui.button id="applyFilter" class="apply-btn">Terapkan</x-ui.button>
           </div>
           <div class="quick-row" id="quickFilters">
@@ -32,10 +32,11 @@
             <div class="target-header">
               <div>
                 <span class="target-label">Target Revenue Bulanan</span>
-                <input type="text" id="monthlyTargetInput" class="target-input" placeholder="Masukkan target bulanan..." inputmode="numeric">
+                <strong id="monthlyTargetAmount" class="text-xl tabular-nums">Rp0</strong>
               </div>
-              <button class="btn-save-target" id="saveMonthlyTarget">Simpan Target</button>
+              <button class="btn-save-target" type="button" disabled id="editMonthlyTarget" aria-haspopup="dialog" aria-controls="monthlyTargetDialog">Edit Target</button>
             </div>
+            <small id="monthlyTargetFeedback" role="status"></small>
             <div class="target-progress">
               <div class="progress-info">
                 <strong id="monthlyRevenueAchieved">Rp0</strong>
@@ -64,14 +65,38 @@
 
               <small>dari target <span id="weeklyTargetDisplay">Rp0</span></small>
               <div id="weeklyDeficitDisplay" style="font-size: 11px; color: #c2415d; margin-top: 4px; font-weight: 500;"></div>
-          <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px;">
-            <div id="autoSaveStatus" style="color: #666;">Simpan manual (tombol Save & Kunci)</div>
-            <div id="lastSaveTime" style="color: #888;">Terakhir: -</div>
-          </div>
+
 
             </div>
           </x-ui.card>
         </section>
+
+        <dialog id="monthlyTargetDialog" class="modal m-auto w-[calc(100%-2rem)] max-h-[90dvh] overflow-y-auto backdrop:bg-slate-950/50" aria-labelledby="monthlyTargetTitle">
+          <form id="monthlyTargetForm">
+            <h2 id="monthlyTargetTitle">Edit Target Revenue Bulanan</h2>
+            <p id="monthlyTargetPeriod" class="mb-4 text-sm text-slate-600"></p>
+            <label for="monthlyTargetInput">Target revenue (Rp)
+              <input type="text" required id="monthlyTargetInput" placeholder="Contoh 100.000.000" inputmode="numeric" autofocus>
+            </label>
+            <fieldset id="monthlyPareto">
+              <legend>Alokasi target bulanan</legend>
+              <div class="pareto-inputs">
+                @foreach (['adv' => 'ADV', 'cs' => 'CS', 'crm' => 'CRM', 'shopee' => 'Shopee', 'tiktok' => 'TikTok Shop'] as $key => $label)
+                  <label>{{ $label }} (%)
+                    <input type="number" data-share="{{ $key }}" required min="0" max="100" step="0.01" inputmode="decimal" placeholder="—">
+                    <small data-share-amount="{{ $key }}"></small>
+                  </label>
+                @endforeach
+              </div>
+              <output id="paretoRemaining" aria-live="polite">Sisa kuota 100%</output>
+            </fieldset>
+            <p id="monthlyTargetError" role="alert"></p>
+            <div class="modal-actions">
+              <button type="button" id="cancelMonthlyTarget">Batal</button>
+              <button type="submit" id="saveMonthlyTarget" class="primary disabled:opacity-50">Simpan Target</button>
+            </div>
+          </form>
+        </dialog>
 
         <section class="kpi-grid">
           <x-ui.card class="kpi">
@@ -79,7 +104,14 @@
               <span>Gross Omset</span>
               <strong id="grossOmset">Rp0</strong>
             </div>
-            <small id="grossMeta">0 transaksi valid</small>
+            <small id="grossMeta">Omset dari semua status</small>
+          </x-ui.card>
+          <x-ui.card class="kpi">
+            <div>
+              <span>Net Omset</span>
+              <strong id="netOmset">Rp0</strong>
+            </div>
+            <small>Gross omset dikurangi omset Return</small>
           </x-ui.card>
           <x-ui.card class="kpi">
             <div>
@@ -121,7 +153,7 @@
               <span>Total Order</span>
               <strong id="totalOrder">0</strong>
             </div>
-            <small>Jumlah transaksi pada periode filter</small>
+            <small>Jumlah transaksi semua status</small>
           </x-ui.card>
           <x-ui.card class="kpi">
             <div>
@@ -135,7 +167,7 @@
               <span>Return</span>
               <strong id="returnCount">0</strong>
             </div>
-            <small>Omset return dan rasionya</small>
+            <small>Jumlah transaksi berstatus Return</small>
           </x-ui.card>
         </section>
 
@@ -180,24 +212,17 @@
           </x-ui.card>
         </section>
 
-        <section class="content-grid">
+        <section class="status-ratio-grid">
           <x-ui.card class="panel">
             <div class="panel-header">
               <h2>Rasio Status Order</h2>
-              <span class="panel-note">berdasarkan omset</span>
+              <span class="panel-note">rasio dihitung dari omset tiap status</span>
             </div>
             <div class="ratio-list" id="statusRatios"></div>
           </x-ui.card>
-          <x-ui.card class="panel">
-            <div class="panel-header">
-              <h2>Catatan Status</h2>
-              <span class="panel-note">ringkasan periode</span>
-            </div>
-            <div class="ratio-list" id="statusSummary"></div>
-          </x-ui.card>
         </section>
 
-        <section class="rank-grid">
+        <section class="rank-grid rank-grid-three">
           <x-ui.card class="panel">
             <div class="panel-header">
               <h2>Top Produk</h2>
@@ -216,22 +241,17 @@
 
           <x-ui.card class="panel">
             <div class="panel-header">
-              <h2>Rank CS</h2>
+              <h2>Rank CS &amp; CRM</h2>
               <span class="panel-note">berdasarkan omset</span>
             </div>
+            <h3 class="rank-section-title">Customer Service</h3>
             <div class="rank-list" id="topCs"></div>
-          </x-ui.card>
-
-          <x-ui.card class="panel">
-            <div class="panel-header">
-              <h2>Rank CRM</h2>
-              <span class="panel-note">berdasarkan omset</span>
-            </div>
+            <h3 class="rank-section-title rank-section-title-divider">CRM</h3>
             <div class="rank-list" id="topCrm"></div>
           </x-ui.card>
         </section>
 
-        <section class="rank-grid">
+        <section class="rank-grid rank-grid-three">
           <x-ui.card class="panel">
             <div class="panel-header">
               <h2>Provinsi</h2>

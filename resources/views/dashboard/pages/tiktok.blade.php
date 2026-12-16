@@ -19,6 +19,9 @@
             <label>Tanggal akhir
               <input id="tiktokEndDate" type="date">
             </label>
+            <label>Advertiser
+              <select id="tiktokAdvSelect"><option value="">Semua Advertiser</option></select>
+            </label>
             <label>Toko
               <select id="tiktokStoreSelect">
                 <option value="all">Semua Toko</option>
@@ -41,7 +44,7 @@
         <section class="card panel" style="margin-bottom: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div style="flex: 1;">
-              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan (Tiktokshop 10%) - Pareto Share:</span>
+              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan Tiktokshop (<span data-channel-share="tiktok">—</span>)</span>
               <strong id="tiktokTargetDisplay" style="font-size: 18px; color: var(--ink); margin-left: 8px;">Rp0</strong>
             </div>
             <div style="display: flex; align-items: center; gap: 12px; flex: 2;">
@@ -59,7 +62,7 @@
         <section class="card panel" style="margin-bottom: 16px;">
           <div class="panel-header">
             <h2>Rencana Budgeting (Rekomendasi Terpilih)</h2>
-            <span class="panel-note">Berdasarkan data budgeting yang disimpan terakhir</span>
+            <span class="panel-note">Rencana mingguan tersimpan yang beririsan dengan periode filter</span>
           </div>
           <div class="daily-table-wrap">
             <table class="daily-table">
@@ -84,18 +87,18 @@
 
 
         <section class="card panel tiktok-main-card">
-          <div id="tiktokMarginAlert" class="margin-alert keterangan-safe">
-            <span id="tiktokMarginAlertIcon" class="icon">✅</span>
+          <div id="tiktokMarginAlert" class="margin-alert">
+            <span id="tiktokMarginAlertIcon" class="icon">—</span>
             <div class="text">
-              <strong id="tiktokMarginAlertTitle">Aman Bisa Digas!</strong>
-              <small id="tiktokMarginAlertSubtext">CAC 0.0% + HPP 47.0% = 47.0% — masih ada ruang buat naikin budget</small>
+              <strong id="tiktokMarginAlertTitle">Menunggu data margin</strong>
+              <small id="tiktokMarginAlertSubtext">Margin dihitung setelah data periode terpilih tersedia.</small>
             </div>
           </div>
           <div class="advertiser-main-grid advertiser-main-grid-10">
             <div class="advertiser-metric"><span>Gross Omset</span><strong id="tiktokGross">Rp0</strong></div>
             <div class="advertiser-metric"><span>Budget Iklan + Admin</span><strong id="tiktokBudgetAdmin">Rp0</strong></div>
             <div class="advertiser-metric highlight"><span>CAC</span><strong id="tiktokCac">0%</strong></div>
-            <div class="advertiser-metric highlight"><span>HPP</span><strong id="tiktokHpp">0%</strong></div>
+            <div class="advertiser-metric highlight"><span>HPP acuan</span><strong id="tiktokHpp">0%</strong></div>
             <div class="advertiser-metric highlight"><span>CAC + HPP</span><strong id="tiktokCacHppTotal">0%</strong></div>
             <div class="advertiser-metric"><span>ROAS</span><strong id="tiktokRoas">0.00x</strong></div>
             <div class="advertiser-metric"><span>Proyeksi</span><strong id="tiktokProjection">Rp0</strong></div>
@@ -167,18 +170,18 @@
                 <tr>
                   <th class="market-head-main">Tanggal</th>
                   <th class="market-head-main">Budget Iklan</th>
-                  <th class="market-head-main">Omset Dashgo</th>
-                  <th class="market-head-main">CAC Dashgo</th>
-                  <th class="market-head-main">ROAS Dashgo</th>
+                  <th class="market-head-main">Omset Eridigma</th>
+                  <th class="market-head-main">CAC Eridigma</th>
+                  <th class="market-head-main">ROAS Eridigma</th>
                   <th class="market-head-blue">Omset Dashboard</th>
                   <th class="market-head-blue">CAC Dashboard</th>
                   <th class="market-head-blue">ROAS Dashboard</th>
                   <th class="market-head-blue">Impresi</th>
                   <th class="market-head-blue">Lead Dashboard</th>
                   <th class="market-head-blue">Cost Per Lead</th>
-                  <th class="market-head-red">Beban Admin Quickcount</th>
-                  <th class="market-head-red">CAC Dashgo Quickcount</th>
-                  <th class="market-head-red">ROAS Dashgo Quickcount</th>
+                  <th class="market-head-red">Estimasi Admin Quickcount</th>
+                  <th class="market-head-red">CAC Eridigma Quickcount</th>
+                  <th class="market-head-red">ROAS Eridigma Quickcount</th>
                   <th class="market-head-green">Admin</th>
                   <th class="market-head-green">Total Budget + Admin</th>
                   <th class="market-head-green">CAC After Admin</th>
@@ -194,7 +197,7 @@
         <section class="card panel">
           <div class="panel-header">
             <h2 class="tiktok-panel-title">Hasil Input Budget Tiktokshop</h2>
-            <span class="panel-note">gabungan data sheet dan input web</span>
+            <span class="panel-note">Input budget tersimpan untuk periode terpilih</span>
           </div>
           <div class="daily-table-wrap">
             <table class="daily-table tiktok-daily-table">

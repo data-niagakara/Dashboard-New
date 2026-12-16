@@ -1,10 +1,20 @@
 @verbatim
 <div class="tooltip" id="tooltip"></div>
   <div class="stack-tooltip" id="crmStackTooltip"></div>
+  <div class="modal-backdrop hidden" id="productRankModal">
+    <section class="modal product-rank-modal" role="dialog" aria-modal="true" aria-labelledby="productRankModalTitle" tabindex="-1">
+      <div class="product-rank-modal-header">
+        <h2 id="productRankModalTitle">Rincian Omset Produk</h2>
+        <button class="product-rank-modal-close" id="closeProductRankModal" type="button" aria-label="Tutup rincian produk">×</button>
+      </div>
+      <p class="panel-note" id="productRankModalNote"></p>
+      <div class="rank-list" id="productRankModalBody"></div>
+    </section>
+  </div>
   <div class="modal-backdrop hidden" id="crTargetModal">
     <div class="modal">
       <h2>Target Closing Rate Harian</h2>
-      <input id="crTargetInput" type="number" min="0" step="1" placeholder="Contoh: 80">
+      <input id="crTargetInput" type="number" min="0" max="100" step="0.01" required placeholder="Contoh: 80">
       <div class="modal-actions">
         <button id="closeCrTarget">Batal</button>
         <button class="primary" id="saveCrTarget">Input</button>

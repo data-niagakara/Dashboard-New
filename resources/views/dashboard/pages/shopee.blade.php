@@ -19,6 +19,9 @@
             <label>Tanggal akhir
               <input id="shopeeEndDate" type="date">
             </label>
+            <label>Advertiser
+              <select id="shopeeAdvSelect"><option value="">Semua Advertiser</option></select>
+            </label>
             <label>Toko
               <select id="shopeeStoreSelect">
                 <option value="all">Semua Toko</option>
@@ -41,7 +44,7 @@
         <section class="card panel" style="margin-bottom: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div style="flex: 1;">
-              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan (Shopee 45%) - Pareto Share:</span>
+              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan Shopee (<span data-channel-share="shopee">—</span>)</span>
               <strong id="shopeeTargetDisplay" style="font-size: 18px; color: var(--ink); margin-left: 8px;">Rp0</strong>
             </div>
             <div style="display: flex; align-items: center; gap: 12px; flex: 2;">
@@ -59,7 +62,7 @@
         <section class="card panel" style="margin-bottom: 16px;">
           <div class="panel-header">
             <h2>Rencana Budgeting (Rekomendasi Terpilih)</h2>
-            <span class="panel-note">Berdasarkan data budgeting yang disimpan terakhir</span>
+            <span class="panel-note">Rencana mingguan tersimpan yang beririsan dengan periode filter</span>
           </div>
           <div class="daily-table-wrap">
             <table class="daily-table">
@@ -84,18 +87,18 @@
 
 
         <section class="card panel shopee-main-card">
-          <div id="shopeeMarginAlert" class="margin-alert keterangan-safe">
-            <span id="shopeeMarginAlertIcon" class="icon">✅</span>
+          <div id="shopeeMarginAlert" class="margin-alert">
+            <span id="shopeeMarginAlertIcon" class="icon">—</span>
             <div class="text">
-              <strong id="shopeeMarginAlertTitle">Aman Bisa Digas!</strong>
-              <small id="shopeeMarginAlertSubtext">CAC 0.0% + HPP 47.0% = 47.0% — masih ada ruang buat naikin budget</small>
+              <strong id="shopeeMarginAlertTitle">Menunggu data margin</strong>
+              <small id="shopeeMarginAlertSubtext">Margin dihitung setelah data periode terpilih tersedia.</small>
             </div>
           </div>
           <div class="advertiser-main-grid advertiser-main-grid-10">
             <div class="advertiser-metric"><span>Gross Omset</span><strong id="shopeeGross">Rp0</strong></div>
             <div class="advertiser-metric"><span>Budget Iklan + Admin</span><strong id="shopeeBudgetAdmin">Rp0</strong></div>
             <div class="advertiser-metric highlight"><span>CAC</span><strong id="shopeeCac">0%</strong></div>
-            <div class="advertiser-metric highlight"><span>HPP</span><strong id="shopeeHpp">0%</strong></div>
+            <div class="advertiser-metric highlight"><span>HPP acuan</span><strong id="shopeeHpp">0%</strong></div>
             <div class="advertiser-metric highlight"><span>CAC + HPP</span><strong id="shopeeCacHppTotal">0%</strong></div>
             <div class="advertiser-metric"><span>ROAS</span><strong id="shopeeRoas">0.00x</strong></div>
             <div class="advertiser-metric"><span>Proyeksi</span><strong id="shopeeProjection">Rp0</strong></div>
@@ -136,15 +139,15 @@
                 <tr>
                   <th class="market-head-main">Tanggal</th>
                   <th class="market-head-main">Budget Iklan</th>
-                  <th class="market-head-main">Omset Dashgo</th>
-                  <th class="market-head-main">CAC Dashgo</th>
-                  <th class="market-head-main">ROAS Dashgo</th>
+                  <th class="market-head-main">Omset Eridigma</th>
+                  <th class="market-head-main">CAC Eridigma</th>
+                  <th class="market-head-main">ROAS Eridigma</th>
                   <th class="market-head-blue">Omset Data Order</th>
                   <th class="market-head-blue">CAC Data Order</th>
                   <th class="market-head-blue">ROAS Data Order</th>
-                  <th class="market-head-red">Beban Admin Quickcount</th>
-                  <th class="market-head-red">CAC Dashgo Quickcount</th>
-                  <th class="market-head-red">ROAS Dashgo Quickcount</th>
+                  <th class="market-head-red">Estimasi Admin Quickcount</th>
+                  <th class="market-head-red">CAC Eridigma Quickcount</th>
+                  <th class="market-head-red">ROAS Eridigma Quickcount</th>
                   <th class="market-head-green">Admin</th>
                   <th class="market-head-green">Total Budget + Admin</th>
                   <th class="market-head-green">CAC After Admin</th>
@@ -160,7 +163,7 @@
         <section class="card panel">
           <div class="panel-header">
             <h2 class="shopee-panel-title">Hasil Input Budget Shopee</h2>
-            <span class="panel-note">gabungan data sheet dan input web</span>
+            <span class="panel-note">Input budget tersimpan untuk periode terpilih</span>
           </div>
           <div class="daily-table-wrap">
             <table class="daily-table shopee-daily-table">

@@ -11,14 +11,15 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
-#[Signature('app:backfill-eridigma-transactions {--from=2024-01-01} {--max-pages=50}')]
-#[Description('Import historical Eridigma transactions in resumable page batches')]
+#[Signature('app:backfill-eridigma-transactions {--from=2024-01-01} {--max-pages=50} {--refresh : Re-read existing transactions to populate expanded dashboard details}')]
+#[Description('Import or refresh historical Eridigma transactions in resumable page batches')]
 class BackfillEridigmaTransactions extends Command
 {
     public function handle(TransactionClient $client, TransactionStore $store): int
     {
         $sinceDate = (string) $this->option('from');
         $maxPages = (int) $this->option('max-pages');
+        $runType = $this->option('refresh') ? 'refresh' : 'backfill';
 
         if (! $this->isValidDate($sinceDate) || $maxPages < 1 || $maxPages > 100) {
             $this->error('Tanggal --from harus YYYY-MM-DD dan --max-pages harus antara 1 dan 100.');
@@ -27,7 +28,7 @@ class BackfillEridigmaTransactions extends Command
         }
 
         $run = DB::table('eridigma_sync_runs')
-            ->where('type', 'backfill')
+            ->where('type', $runType)
             ->whereDate('since_date', $sinceDate)
             ->orderByDesc('id')
             ->first();
@@ -42,7 +43,7 @@ class BackfillEridigmaTransactions extends Command
 
         if ($run === null) {
             $runId = DB::table('eridigma_sync_runs')->insertGetId([
-                'type' => 'backfill',
+                'type' => $runType,
                 'since_date' => $sinceDate,
                 'next_page' => 0,
                 'records_read' => 0,

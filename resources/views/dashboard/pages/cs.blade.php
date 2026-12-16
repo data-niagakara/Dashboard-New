@@ -2,8 +2,8 @@
 <section id="cs-page" class="hidden">
         <div class="topbar">
           <div>
-            <h1>Performa Customer Service Soscom</h1>
-            <p class="subtitle">Ringkasan performa CS dari kanal Soscom</p>
+            <h1>Performa CS &amp; CRM</h1>
+            <p class="subtitle">CS: pelanggan baru Soscom/Meta · CRM: platform CRM dan repeat order Soscom/Meta</p>
           </div>
           <div class="topbar-actions">
             <button class="refresh-btn page-refresh-btn" data-refresh-page="cs" type="button" title="Muat ulang data tanpa reload halaman"><span class="refresh-icon">⟳</span> Refresh Data</button>
@@ -13,15 +13,18 @@
 
         <section class="filters" aria-label="Filter customer service">
           <div class="date-row">
+            <label>Bulan
+              <input id="csMonth" type="month">
+            </label>
             <label>Tanggal awal
               <input id="csStartDate" type="date">
             </label>
             <label>Tanggal akhir
               <input id="csEndDate" type="date">
             </label>
-            <label>Nama CS
+            <label>Nama CS / CRM
               <select id="csSelect">
-                <option value="all">Semua CS</option>
+                <option value="all">Semua CS / CRM</option>
               </select>
             </label>
             <button class="apply-btn" id="applyCsFilter">Terapkan</button>
@@ -41,7 +44,7 @@
         <section class="card panel" style="margin-bottom: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div style="flex: 1;">
-              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan (Soscom (CS) 20%) - Pareto Share:</span>
+              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan CS (<span data-channel-share="cs">—</span>)</span>
               <strong id="csTargetDisplay" style="font-size: 18px; color: var(--ink); margin-left: 8px;">Rp0</strong>
             </div>
             <div style="display: flex; align-items: center; gap: 12px; flex: 2;">
@@ -51,6 +54,23 @@
                 <div id="csProgressFill" style="background: var(--teal); width: 0%; height: 100%; transition: width 0.3s;"></div>
               </div>
               <span id="csProgressPercent" style="font-size: 13px; font-weight: bold; color: var(--teal); min-width: 45px;">0%</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card panel" style="margin-bottom: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div style="flex: 1;">
+              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan CRM (<span data-channel-share="crm">—</span>)</span>
+              <strong id="crmTargetDisplay" style="font-size: 18px; color: var(--ink); margin-left: 8px;">Rp0</strong>
+            </div>
+            <div style="display: flex; align-items: center; gap: 12px; flex: 2;">
+              <span style="font-size: 13px; color: var(--muted);">Pencapaian:</span>
+              <strong id="crmActualDisplay" style="font-size: 14px;">Rp0</strong>
+              <div style="flex-grow: 1; background: var(--soft); height: 10px; border-radius: 5px; overflow: hidden; position: relative;">
+                <div id="crmProgressFill" style="background: var(--teal); width: 0%; height: 100%; transition: width 0.3s;"></div>
+              </div>
+              <span id="crmProgressPercent" style="font-size: 13px; font-weight: bold; color: var(--teal); min-width: 45px;">0%</span>
             </div>
           </div>
         </section>
@@ -84,6 +104,7 @@
 
 
         <section class="card panel cs-main-card">
+          <h2>Customer Service</h2>
           <div class="advertiser-main-grid">
             <div class="advertiser-metric"><span>Gross Omset</span><strong id="csGross">Rp0</strong></div>
             <div class="advertiser-metric"><span>Lead CS</span><strong id="csLead">0</strong></div>
@@ -95,6 +116,18 @@
           </div>
         </section>
 
+        <section class="card panel crm-main-card">
+          <h2>CRM</h2>
+          <div class="advertiser-main-grid">
+            <div class="advertiser-metric"><span>Gross Omset</span><strong id="crmGross">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Omset New Customer</span><strong id="crmNewGross">Rp0</strong></div>
+            <div class="advertiser-metric"><span title="Gross omset CRM dibagi omset new customer Soscom">Retention Rate</span><strong id="crmRetention">0%</strong></div>
+            <div class="advertiser-metric"><span>Proyeksi Gross Omset</span><strong id="crmProjection">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Return</span><strong id="crmReturn">Rp0 (0%)</strong></div>
+            <div class="advertiser-metric"><span>Beban Return</span><strong id="crmReturnCost">Rp0</strong></div>
+            <div class="advertiser-metric"><span>Nett Omset</span><strong id="crmNett">Rp0</strong></div>
+          </div>
+        </section>
         <section class="card panel cs-chart-card">
           <div class="panel-header">
             <h2>Closing Rate Harian vs Target Closing Rate</h2>
@@ -105,10 +138,28 @@
           </div>
         </section>
 
+        <section class="card panel crm-chart-card">
+          <div class="panel-header">
+            <h2>Omset Harian CRM vs Target Omset</h2>
+            <span class="panel-note" id="crmChartPeriod">Target sementara Rp0</span>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="crmRevenueChart"></canvas>
+          </div>
+        </section>
+        <section class="card panel">
+          <div class="panel-header">
+            <h2 class="crm-panel-title">Omset CRM per Produk Utama dan Cross-selling</h2>
+            <span class="panel-note">berdasarkan tanggal harian</span>
+          </div>
+          <div class="chart-wrap chart-scroll-wrap">
+            <canvas id="crmStackChart"></canvas>
+          </div>
+        </section>
         <section class="card panel">
           <div class="panel-header">
             <h2 class="cs-panel-title">Status Pesanan</h2>
-            <span class="panel-note">berdasarkan order CS Soscom</span>
+            <span class="panel-note">berdasarkan omset CS dan CRM</span>
           </div>
           <div class="table-scroll">
             <table class="status-table">
@@ -127,7 +178,7 @@
 
         <section class="card panel">
           <div class="panel-header">
-            <h2 class="cs-panel-title">Daily Report</h2>
+            <h2 class="cs-panel-title">Daily Report CS</h2>
             <span class="panel-note">Baris total dan tanggal tetap terlihat saat scroll</span>
           </div>
           <div class="daily-table-wrap">
@@ -151,8 +202,32 @@
 
         <section class="card panel">
           <div class="panel-header">
+            <h2 class="crm-panel-title">Daily Report CRM</h2>
+            <span class="panel-note">Baris total dan tanggal tetap terlihat saat scroll</span>
+          </div>
+          <div class="daily-table-wrap">
+            <table class="daily-table crm-daily-table">
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Budget Iklan</th>
+                  <th>Omset CRM</th>
+                  <th>Omset New Customer</th>
+                  <th>Retention</th>
+                  <th>Total Omset</th>
+                  <th>CAC after CRM</th>
+                  <th>PAM (%)</th>
+                  <th>Growth</th>
+                </tr>
+              </thead>
+              <tbody id="crmDailyReportBody"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card panel">
+          <div class="panel-header">
             <h2 class="cs-panel-title">Data Input Laporan CS</h2>
-            <span class="panel-note">gabungan data sheet dan input web</span>
+            <span class="panel-note">laporan tersimpan sesuai filter</span>
           </div>
           <div class="daily-table-wrap">
             <table class="daily-table cs-daily-table">

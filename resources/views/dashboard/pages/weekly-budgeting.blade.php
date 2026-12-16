@@ -197,7 +197,6 @@ Contoh: Adv1,Shopee,ProductA,1000000,25" style="width: 100%; height: 120px; font
             </div>
           </div>
 
-          <datalist id="weeklyAdvertiserOptions"></datalist>
           <datalist id="weeklyPlatformOptions"></datalist>
           <datalist id="weeklyProductOptions"></datalist>
         </section>

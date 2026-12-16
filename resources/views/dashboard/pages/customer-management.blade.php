@@ -3,7 +3,7 @@
         <div class="topbar">
           <div>
             <h1>Customer Management</h1>
-            <p class="subtitle">Customer Lifetime Value — riwayat lengkap transaksi per customer (sumber: data Webot)</p>
+            <p class="subtitle">Customer Lifetime Value — riwayat lengkap transaksi per customer (sumber: data Eridigma)</p>
           </div>
           <div class="status-pill" id="clvStatus">Menunggu data CLV...</div>
         </div>
@@ -40,7 +40,7 @@
 
         <section class="kpi-grid">
           <article class="card kpi"><div><span>Total Customer</span><strong id="clvTotalCustomer">0</strong></div><small id="clvTotalCustomerNote">sesuai filter aktif</small></article>
-          <article class="card kpi"><div><span>Total Omset (Lifetime)</span><strong id="clvTotalOmset">Rp0</strong></div><small>akumulasi semua transaksi Webot</small></article>
+          <article class="card kpi"><div><span>Total Omset (Lifetime)</span><strong id="clvTotalOmset">Rp0</strong></div><small>akumulasi semua transaksi Eridigma</small></article>
           <article class="card kpi"><div><span>Rata-rata Omset / Customer</span><strong id="clvAvgOmset">Rp0</strong></div><small>Total omset ÷ jumlah customer</small></article>
           <article class="card kpi"><div><span>Perlu Perhatian</span><strong id="clvNeedAttention">0</strong></div><small>At Risk + Dormant + Lost/Churn</small></article>
         </section>
