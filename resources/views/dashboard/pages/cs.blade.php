@@ -44,7 +44,7 @@
         <section class="card panel" style="margin-bottom: 16px;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
             <div style="flex: 1;">
-              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan CS (<span data-channel-share="cs">—</span>)</span>
+              <span style="font-size: 13px; color: var(--muted); font-weight: 500;">Target Bulanan Soscom (<span data-channel-share="cs">—</span>)</span>
               <strong id="csTargetDisplay" style="font-size: 18px; color: var(--ink); margin-left: 8px;">Rp0</strong>
             </div>
             <div style="display: flex; align-items: center; gap: 12px; flex: 2;">

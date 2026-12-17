@@ -81,14 +81,18 @@
             <fieldset id="monthlyPareto">
               <legend>Alokasi target bulanan</legend>
               <div class="pareto-inputs">
-                @foreach (['adv' => 'ADV', 'cs' => 'CS', 'crm' => 'CRM', 'shopee' => 'Shopee', 'tiktok' => 'TikTok Shop'] as $key => $label)
-                  <label>{{ $label }} (%)
-                    <input type="number" data-share="{{ $key }}" required min="0" max="100" step="0.01" inputmode="decimal" placeholder="—">
-                    <small data-share-amount="{{ $key }}"></small>
-                  </label>
+                @foreach (\App\Services\MonthlyRevenueTarget::CHANNELS as $key => $label)
+                  <div class="pareto-row">
+                    <label for="share-{{ $key }}">{{ $label }}<span aria-hidden="true">:</span><span class="sr-only"> (persen)</span></label>
+                    <div class="pareto-entry">
+                      <input id="share-{{ $key }}" type="number" data-share="{{ $key }}" aria-describedby="share-value-{{ $key }}" required min="0" max="100" step="0.01" inputmode="decimal" placeholder="—">
+                      <span aria-hidden="true">%</span>
+                    </div>
+                    <small id="share-value-{{ $key }}" data-share-amount="{{ $key }}"></small>
+                  </div>
                 @endforeach
               </div>
-              <output id="paretoRemaining" aria-live="polite">Sisa kuota 100%</output>
+              <output id="paretoRemaining" aria-live="polite">Alokasi tersedia 100%</output>
             </fieldset>
             <p id="monthlyTargetError" role="alert"></p>
             <div class="modal-actions">
@@ -99,70 +103,70 @@
         </dialog>
 
         <section class="kpi-grid">
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-revenue">
             <div>
               <span>Gross Omset</span>
               <strong id="grossOmset">Rp0</strong>
             </div>
             <small id="grossMeta">Omset dari semua status</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-revenue">
             <div>
               <span>Net Omset</span>
               <strong id="netOmset">Rp0</strong>
             </div>
             <small>Gross omset dikurangi omset Return</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-revenue">
             <div>
               <span>Growth Omset</span>
               <strong id="growthOmset">0%</strong>
             </div>
             <small id="growthMeta">Dibanding periode sebelumnya</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-advertising">
             <div>
               <span>Budget Iklan</span>
               <strong id="dashboardBudget">Rp0</strong>
             </div>
             <small>Advertiser + Shopee + Tiktokshop</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-advertising">
             <div>
               <span>CAC</span>
               <strong id="dashboardCac">0%</strong>
             </div>
             <small>Budget dibanding gross omset</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-advertising">
             <div>
               <span>ROAS</span>
               <strong id="dashboardRoas">0.00x</strong>
             </div>
             <small>Gross omset dibanding budget</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-revenue">
             <div>
               <span>Proyeksi Omset</span>
               <strong id="projection">Rp0</strong>
             </div>
             <small id="projectionMeta">Berdasarkan rata-rata harian periode</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-orders">
             <div>
               <span>Total Order</span>
               <strong id="totalOrder">0</strong>
             </div>
             <small>Jumlah transaksi semua status</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-orders">
             <div>
               <span>AOV</span>
               <strong id="aov">Rp0</strong>
             </div>
             <small>Average order value</small>
           </x-ui.card>
-          <x-ui.card class="kpi">
+          <x-ui.card class="kpi kpi-return">
             <div>
               <span>Return</span>
               <strong id="returnCount">0</strong>
@@ -171,8 +175,8 @@
           </x-ui.card>
         </section>
 
-        <section class="content-grid">
-          <x-ui.card class="panel">
+        <section class="content-grid overview-reports">
+          <x-ui.card class="panel overview-trend">
             <div class="panel-header">
               <h2>Tren Omset Harian</h2>
               <span class="panel-note" id="periodLabel">-</span>
@@ -182,7 +186,36 @@
             </div>
           </x-ui.card>
 
-          <x-ui.card class="panel">
+          <x-ui.card class="panel transaction-summary" aria-labelledby="dailySummaryTitle">
+            <div class="panel-header">
+              <h2 id="dailySummaryTitle">Daily Summary Transaction</h2>
+            </div>
+            <div class="summary-scroll" role="region" aria-labelledby="dailySummaryTitle" tabindex="0">
+              <table class="summary-table">
+                <caption class="sr-only">Jumlah invoice, unit produk, dan kontribusi omset per kanal berdasarkan tanggal invoice</caption>
+                <thead>
+                  <tr>
+                    <th rowspan="2" scope="col">Tanggal</th>
+                    <th rowspan="2" scope="col">Invoice tercetak</th>
+                    <th rowspan="2" scope="col">Qty</th>
+                    <th colspan="2" scope="colgroup" class="summary-meta">Soscom · Meta (CS &amp; CRM)</th>
+                    <th colspan="2" scope="colgroup" class="summary-shopee">Shopee</th>
+                    <th colspan="2" scope="colgroup" class="summary-tiktok">TikTok Shop</th>
+                    <th rowspan="2" scope="col">Total Omset</th>
+                  </tr>
+                  <tr>
+                    @foreach (['Meta', 'Shopee', 'TikTok Shop'] as $channel)
+                      <th scope="col">Rasio</th><th scope="col">Omset (Rp)</th>
+                    @endforeach
+                  </tr>
+                </thead>
+                <tbody id="dailySummaryBody"><tr><td colspan="10">Memuat transaksi…</td></tr></tbody>
+                <tfoot id="dailySummaryTotal"></tfoot>
+              </table>
+            </div>
+            <p class="summary-note">Rasio dihitung dari total omset pada baris yang sama. Total mencakup seluruh kanal dan status transaksi.</p>
+          </x-ui.card>
+          <x-ui.card class="panel overview-revenue-ratio">
             <div class="panel-header">
               <h2>Rasio Omset</h2>
               <span class="panel-note">berdasarkan sumber data</span>
@@ -210,10 +243,8 @@
               </div>
             </div>
           </x-ui.card>
-        </section>
 
-        <section class="status-ratio-grid">
-          <x-ui.card class="panel">
+          <x-ui.card class="panel overview-status">
             <div class="panel-header">
               <h2>Rasio Status Order</h2>
               <span class="panel-note">rasio dihitung dari omset tiap status</span>
