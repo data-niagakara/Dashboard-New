@@ -965,6 +965,36 @@ const SHEETS = {
     let advertiserApiBudgetRows = [];
     let advertiserApiOptions = { advertisers: [], products: [] };
 
+    function setDailySummaryMessage(message) {
+      document.getElementById("dailySummaryBody").innerHTML = '<tr><td colspan="10">' + escapeHtml(message) + '</td></tr>';
+      document.getElementById("dailySummaryTotal").replaceChildren();
+    }
+
+    function renderDailySummary(rows) {
+      if (!rows.length) {
+        setDailySummaryMessage("Belum ada transaksi pada periode ini.");
+        return;
+      }
+
+      function cells(label, row) {
+        const amounts = [row.meta, row.shopee, row.tiktok].map(amount =>
+          '<td class="summary-share">' + percent(percentRatio(amount, row.omset)) + '</td><td>' + currency(amount) + '</td>'
+        ).join("");
+        return '<tr><th scope="row">' + escapeHtml(label) + '</th><td>' + row.invoices.toLocaleString("id-ID") +
+          '</td><td>' + row.quantity.toLocaleString("id-ID") + '</td>' + amounts + '<td class="summary-gross">' + currency(row.omset) + '</td></tr>';
+      }
+
+      const totals = {invoices:0, quantity:0, meta:0, shopee:0, tiktok:0, omset:0};
+      const formatter = new Intl.DateTimeFormat("id-ID", {day:"numeric", month:"short", year:"numeric"});
+      const body = [...rows].reverse().map(row => {
+        for (const key of Object.keys(totals)) totals[key] += row[key];
+        const [year, month, day] = row.date.split("-").map(Number);
+        return cells(formatter.format(new Date(year, month - 1, day)), row);
+      }).join("");
+      document.getElementById("dailySummaryBody").innerHTML = body;
+      document.getElementById("dailySummaryTotal").innerHTML = cells("Total periode", totals);
+    }
+
     async function renderEridigmaDashboard(start, end) {
       const requestId = ++eridigmaDashboardRequest;
       const query = new URLSearchParams({
@@ -972,6 +1002,7 @@ const SHEETS = {
         to: dateKey(end)
       });
 
+      setDailySummaryMessage("Memuat transaksi…");
       try {
         const response = await fetch(`${MOCK_DASHBOARD_URL}?${query}`, { cache: "no-store" });
         if (!response.ok) {
@@ -1025,6 +1056,7 @@ const SHEETS = {
         const returnOrders = Number(summary?.return_orders ?? statuses?.find(status => status.name === "Return")?.count ?? 0);
         els.returnCount.textContent = returnOrders.toLocaleString("id-ID");
 
+        renderDailySummary(payload.data.daily_summary || []);
         chartPoints = buildApiDailySeries(dailyTrend || [], start, end);
         drawChart();
 
@@ -1066,6 +1098,7 @@ const SHEETS = {
         els.sourceStatus.textContent = `${allTransactions.toLocaleString("id-ID")} transaksi dari API Eridigma · Sinkronisasi ${payload.meta?.last_synced_at || "belum tersedia"}`;
       } catch (error) {
         if (requestId !== eridigmaDashboardRequest) return;
+        setDailySummaryMessage("Ringkasan transaksi gagal dimuat. Gunakan Refresh Data untuk mencoba lagi.");
         console.error("Gagal memuat data dashboard Eridigma:", error);
         els.sourceStatus.textContent = `Data API Eridigma gagal dimuat: ${error.message}`;
       }
@@ -2915,7 +2948,7 @@ const SHEETS = {
         else { renderTiktokBudgetInputs(); renderTiktokPamTable(); }
         const monthGross = daily.filter(row => row.date.getMonth() === end.getMonth() && row.date.getFullYear() === end.getFullYear())
           .reduce((sum, row) => sum + row.gross, 0);
-        showChannelShare(channel, (data.pareto || legacyChannelShares)[channel]);
+        showChannelShare(channel, getChannelShare(channel, data.pareto));
         updateChannelTargetBannerWithCustom(channel, getChannelTarget(data.monthly_target, channel, data.pareto), monthGross);
         if (scoped) {
           document.getElementById(channel+"ActualDisplay").textContent = "—";
@@ -3268,7 +3301,7 @@ const SHEETS = {
 
         // Calculate targets per category based on pareto
         const shares = weeklyReport.pareto;
-        const platformShares = shares ? {shopee:shares.shopee, tiktokshop:shares.tiktok, soscom:shares.adv, crm:shares.crm} : PARETO_PLATFORMS;
+        const platformShares = shares ? {shopee:shares.shopee, tiktokshop:shares.tiktok, soscom:shares.soscom, crm:shares.crm} : PARETO_PLATFORMS;
         const shopeeTotalTarget = (weeklyTarget * platformShares.shopee) / 100;
         const tiktokshopTotalTarget = (weeklyTarget * platformShares.tiktokshop) / 100;
         const soscomTotalTarget = (weeklyTarget * platformShares.soscom) / 100;
@@ -5649,7 +5682,7 @@ const SHEETS = {
         els[prefix+"ReturnCost"].textContent = currency(team.shipping);
         els[prefix+"Nett"].textContent = currency(team.gross-team.returned);
         els[prefix+"Projection"].textContent = currency(team.gross / elapsed * monthDays);
-        showChannelShare(prefix, (data.pareto || legacyChannelShares)[prefix]);
+        showChannelShare(prefix, getChannelShare(prefix, data.pareto));
         const target = getChannelTarget(data.monthly_target, prefix, data.pareto);
         const progress = percentRatio(team.gross, target);
         document.getElementById(prefix+"TargetDisplay").textContent = currency(target);
@@ -9243,11 +9276,15 @@ const SHEETS = {
         return saveMonthlyTargetByMonth(value);
     }
 
-    const legacyChannelShares = {adv:20, cs:20, crm:25, shopee:45, tiktok:10};
+    const legacyChannelShares = {soscom:20, crm:25, shopee:45, tiktok:10};
+
+    function getChannelShare(channel, shares) {
+      const key = ["advertiser", "adv", "cs"].includes(channel) ? "soscom" : channel;
+      return (shares || legacyChannelShares)[key];
+    }
 
     function getChannelTarget(monthlyTarget, channel, shares) {
-      const key = channel === "advertiser" ? "adv" : channel;
-      return Number(monthlyTarget || 0) * (shares || legacyChannelShares)[key] / 100;
+      return Number(monthlyTarget || 0) * getChannelShare(channel, shares) / 100;
     }
 
     function showChannelShare(key, share) {
@@ -9450,7 +9487,11 @@ const SHEETS = {
         document.querySelector('[data-share-amount="' + key + '"]').textContent = valid ? currency(target * value / 100) : "";
       }
       const label = Math.abs(remaining / 100).toLocaleString("id-ID");
-      document.getElementById("paretoRemaining").textContent = (remaining < 0 ? "Melebihi kuota " : "Sisa kuota ") + label + "%";
+      const allocation = document.getElementById("paretoRemaining");
+      allocation.textContent = remaining < 0 ? "Kelebihan alokasi " + label + "%"
+        : remaining > 0 ? "Alokasi tersedia " + label + "%"
+        : complete ? "Target teralokasi 100%" : "Lengkapi persentase setiap kanal";
+      allocation.classList.toggle("over-allocated", remaining < 0);
       if (editingTargetMonth) els.saveMonthlyTarget.disabled = targetSavePending || !complete || remaining !== 0;
       return complete && remaining === 0 ? shares : null;
     }

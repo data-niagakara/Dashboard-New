@@ -47,8 +47,8 @@ class AdvertiserDashboardController
         $budgetMeta = (float) (clone $budgetQuery)->whereRaw("(LOWER(platform) LIKE '%meta%' OR LOWER(TRIM(platform)) = 'soscom')")->sum('amount');
 
         $target = MonthlyRevenueTarget::forMonth($from->year, $from->month);
-        $advShare = $target['pareto']['adv'] ?? 20;
-        $targetMeta = $target['target_revenue'] * $advShare / 100;
+        $soscomShare = $target['pareto']['soscom'] ?? 20;
+        $targetMeta = $target['target_revenue'] * $soscomShare / 100;
         $targetAfterCrm = $targetMeta;
         $daysInMonth = $from->daysInMonth;
         $projectionEnd = $to->greaterThan(CarbonImmutable::now('Asia/Jakarta'))
@@ -66,7 +66,7 @@ class AdvertiserDashboardController
             'cac_only_meta' => $this->ratio($budgetMeta, $grossOnlyMeta) * 100,
             'projection_only_meta' => $projectionOnlyMeta,
             'target_meta' => $targetMeta,
-            'adv_share' => $advShare,
+            'adv_share' => $soscomShare,
             'projection_target_difference_only_meta' => $this->percentageDifference($projectionOnlyMeta, $targetMeta),
             'return_only_meta' => $returnOnlyMeta,
             'return_rate_only_meta' => $this->ratio($returnOnlyMeta, $grossOnlyMeta) * 100,

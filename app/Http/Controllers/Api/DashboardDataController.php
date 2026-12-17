@@ -16,11 +16,12 @@ class DashboardDataController
 {
     public function storeMonthlyTarget(Request $request): JsonResponse
     {
+        $channels = implode(',', array_keys(MonthlyRevenueTarget::CHANNELS));
         $target = $request->validate([
             'year' => ['required', 'integer', 'between:2000,2100'],
             'month' => ['required', 'integer', 'between:1,12'],
             'target_revenue' => ['required', 'numeric', 'min:0'],
-            'pareto' => ['required', 'array:adv,cs,crm,shopee,tiktok', 'required_array_keys:adv,cs,crm,shopee,tiktok'],
+            'pareto' => ['required', 'array:'.$channels, 'required_array_keys:'.$channels],
             'pareto.*' => ['required', 'numeric', 'decimal:0,2', 'between:0,100'],
         ]);
 
@@ -148,7 +149,7 @@ class DashboardDataController
         ];
         $statuses = $this->statuses((clone $periodQuery));
         $transactions = $this->recentTransactions((clone $periodQuery));
-        $dailyTrend = $this->dailyTrend($from, $to);
+        $dailySummary = $this->dailySummary($from, $to);
         $recordsInRange = (clone $periodQuery)->count();
         $lastSyncedAt = DB::table('eridigma_sync_runs')
             ->where('status', 'completed')
@@ -186,7 +187,8 @@ class DashboardDataController
                 'insights' => $insights,
                 'statuses' => $statuses,
                 'transactions' => $transactions,
-                'daily_trend' => $dailyTrend,
+                'daily_trend' => array_map(static fn (array $day): array => ['date' => $day['date'], 'omset' => $day['omset']], $dailySummary),
+                'daily_summary' => $dailySummary,
             ],
             'meta' => [
                 'source' => 'Database lokal Eridigma',
@@ -289,18 +291,35 @@ class DashboardDataController
             ])->all();
     }
 
-    /** @return list<array{date: string, omset: float}> */
-    private function dailyTrend(string $from, string $to): array
+    /** @return list<array{date: string, invoices: int, quantity: int, meta: float, shopee: float, tiktok: float, omset: float}> */
+    private function dailySummary(string $from, string $to): array
     {
+        $quantities = DB::table('eridigma_transactions as t')
+            ->join('eridigma_transaction_details as d', 'd.transaction_id', '=', 't.id')
+            ->whereBetween('t.invoice_date', [$from, $to])
+            ->groupBy('t.invoice_date')
+            ->selectRaw('t.invoice_date, SUM(d.quantity) AS units')
+            ->pluck('units', 'invoice_date');
+
+        $platform = "LOWER(REPLACE(TRIM(COALESCE(adv_platform, '')), ' ', ''))";
+
         return DB::table('eridigma_transactions')
             ->whereBetween('invoice_date', [$from, $to])
             ->select('invoice_date as date')
-            ->selectRaw('COALESCE(SUM(omset), 0) AS omset')
+            ->selectRaw('COUNT(*) AS invoices, COALESCE(SUM(omset), 0) AS omset')
+            ->selectRaw("SUM(CASE WHEN $platform LIKE ? THEN omset ELSE 0 END) AS meta", ['%meta%'])
+            ->selectRaw("SUM(CASE WHEN $platform = ? THEN omset ELSE 0 END) AS shopee", ['shopee'])
+            ->selectRaw("SUM(CASE WHEN $platform = ? THEN omset ELSE 0 END) AS tiktok", ['tiktokshop'])
             ->groupBy('invoice_date')
             ->orderBy('invoice_date')
             ->get()
             ->map(static fn (object $row): array => [
                 'date' => (string) $row->date,
+                'invoices' => (int) $row->invoices,
+                'quantity' => (int) $quantities->get($row->date, 0),
+                'meta' => (float) $row->meta,
+                'shopee' => (float) $row->shopee,
+                'tiktok' => (float) $row->tiktok,
                 'omset' => (float) $row->omset,
             ])->all();
     }
